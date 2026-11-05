@@ -1,0 +1,43 @@
+{
+  "name": "@local/dsh-unity-ci",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A lightweight Unity build center for DSH: one-click builds, live logs, QR package delivery, schedules and build machines.",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "lib/*.js",
+    "vendor/*.js",
+    "vendor/*.txt",
+    "locale/*.json",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-layout"
+      ]
+    }
+  },
+  "scripts": {
+    "test": "node --test --test-timeout=30000 \"tests/*.test.js\"",
+    "verify:render": "node tests/render.client.mjs",
+    "verify:mount": "node tests/mount.client.mjs"
+  }
+}

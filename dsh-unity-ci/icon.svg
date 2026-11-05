@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Build center">
+  <defs>
+    <linearGradient id="uci-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3f7cff"/>
+      <stop offset="1" stop-color="#7a4dff"/>
+    </linearGradient>
+    <linearGradient id="uci-cube" x1="20" y1="16" x2="44" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#dfe8ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#uci-bg)"/>
+  <path d="M32 13.5 49 22.4v19.2L32 50.5 15 41.6V22.4L32 13.5Z" fill="none" stroke="url(#uci-cube)" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M15 22.4 32 31.3l17-8.9M32 31.3v19.2" fill="none" stroke="url(#uci-cube)" stroke-width="2.2" stroke-linejoin="round" opacity=".85"/>
+  <path d="M27 35.8v8.4l7.4-4.2-7.4-4.2Z" fill="#8dffc4"/>
+  <circle cx="45.5" cy="18.5" r="5.5" fill="#8dffc4" stroke="#3f7cff" stroke-width="1.6"/>
+  <path d="m43.4 18.5 1.5 1.6 2.7-3.1" fill="none" stroke="#14532d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
