@@ -1,0 +1,14 @@
+# Remote-access gate rows. The Host row owns the password listener and the
+# gate's own settings record; the same package's browser half adds the sidebar
+# entry and the page that sets the password and lists verified devices.
+- insert:
+    - id: remote-gate
+      name: '@local/dsh-remote-gate'
+      config:
+        # Interfaces the gate listens on. '0.0.0.0' covers the LAN and any
+        # private overlay network (Tailscale, WireGuard, ZeroTier); use one
+        # concrete interface address to narrow it.
+        bindHost: '0.0.0.0'
+        bindPort: 8090
+        idleDays: 7
+        enabled: true

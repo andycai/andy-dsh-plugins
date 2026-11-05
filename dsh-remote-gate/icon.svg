@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Remote access gate">
+  <defs>
+    <linearGradient id="shield" x1="10" y1="6" x2="54" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5b8cff"/>
+      <stop offset="1" stop-color="#7b5bff"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#shield)" opacity="0.14"/>
+  <path d="M32 9.5 49 16v12.4c0 10.6-7.1 18.9-17 23.1-9.9-4.2-17-12.5-17-23.1V16l17-6.5Z"
+        fill="none" stroke="url(#shield)" stroke-width="3.4" stroke-linejoin="round"/>
+  <circle cx="32" cy="27.5" r="4.2" fill="none" stroke="url(#shield)" stroke-width="3.2"/>
+  <path d="M32 31.6v8.6" fill="none" stroke="url(#shield)" stroke-width="3.4" stroke-linecap="round"/>
+</svg>

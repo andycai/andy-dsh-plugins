@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Remote access",
+    "description": "Gives phones and other computers on your LAN or private network a password-protected DSH: sign in once, stay verified for the configured lifetime, and reach the full Web GUI."
+  },
+  "panel": "Remote access"
+}
