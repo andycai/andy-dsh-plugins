@@ -32,6 +32,10 @@ const ATTEMPT_WINDOW_MS = 10 * 60 * 1000
 const TOUCH_INTERVAL_MS = 15 * 1000
 const UPSTREAM_COOKIE_TTL_MS = 6 * 60 * 60 * 1000
 const MAX_SESSIONS = 200
+// Generous: the probe runs on this process's own event loop, which a busy turn
+// can starve for longer than a loopback round trip takes.
+const PROBE_TIMEOUT_MS = 1500
+const PROBE_TTL_MS = 60 * 1000
 
 /** Headers a proxy must not forward verbatim. */
 const HOP_BY_HOP = new Set([
@@ -90,22 +94,92 @@ const MARK = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke
 
 /**
  * Addresses a bind literal advertises.
+ *
+ * The two wildcards do not bind the same sockets: `0.0.0.0` binds IPv4 only,
+ * while `::` takes Node's dual-stack wildcard and serves both families. An
+ * advertised address that the socket does not serve is worse than no address at
+ * all, so the family follow the bind. Link-local IPv6 is never advertised: it
+ * carries an interface zone no remote device can name.
  * @param {string} host - configured bind address.
  * @returns {string[]} URL hosts, IPv6 bracketed.
  */
 export function bindAddresses(host) {
-  if (host === '0.0.0.0' || host === '::') {
-    const addresses = ['127.0.0.1']
-    for (const list of Object.values(networkInterfaces())) {
-      for (const info of list ?? []) {
-        if (info.internal === true) continue
-        if (info.family === 'IPv4') addresses.push(info.address)
-        else if (info.family === 'IPv6' && !info.address.toLowerCase().startsWith('fe80')) addresses.push(`[${info.address}]`)
-      }
-    }
-    return [...new Set(addresses)]
+  if (host !== '0.0.0.0' && host !== '::') {
+    return [host.includes(':') && !host.startsWith('[') ? `[${host}]` : host]
   }
-  return [host.includes(':') && !host.startsWith('[') ? `[${host}]` : host]
+  const dualStack = host === '::'
+  const addresses = dualStack ? ['127.0.0.1', '::1'] : ['127.0.0.1']
+  for (const list of Object.values(networkInterfaces())) {
+    for (const info of list ?? []) {
+      if (info.internal === true) continue
+      if (info.family === 'IPv4') addresses.push(info.address)
+      else if (dualStack && info.family === 'IPv6' && !info.address.toLowerCase().startsWith('fe80')) addresses.push(`[${info.address}]`)
+    }
+  }
+  return [...new Set(addresses)]
+}
+
+/**
+ * Keep only well-formed http(s) base URLs, normalized to a trailing slash.
+ *
+ * A tunnelling or port-forwarding product can expose this host under an address
+ * no local interface carries, so no interface walk can discover it. Those
+ * addresses are configuration, and a bad one must not be advertised.
+ * @param {unknown} value - candidate list, or a single string.
+ * @returns {string[]} usable base URLs, deduplicated.
+ */
+export function normalizeUrls(value) {
+  if (value === undefined || value === null) return []
+  const list = typeof value === 'string' ? [value] : Array.isArray(value) ? value : []
+  const urls = []
+  for (const item of list) {
+    if (typeof item !== 'string') continue
+    const text = item.trim()
+    if (text === '') continue
+    let url
+    try { url = new URL(text) } catch { continue }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') continue
+    // A query or fragment cannot be a base URL; the origin plus path is the base.
+    url.search = ''
+    url.hash = ''
+    if (!url.pathname.endsWith('/')) url.pathname = `${url.pathname}/`
+    urls.push(url.href)
+  }
+  return [...new Set(urls)]
+}
+
+/**
+ * Whether an advertised URL names this host's own loopback interface.
+ * @param {string} url - candidate base URL.
+ * @returns {boolean} true for `127.0.0.0/8` and `::1`.
+ */
+export function isLoopbackUrl(url) {
+  try {
+    const host = new URL(url).hostname
+    if (host === '[::1]' || host === '::1') return true
+    return /^127\./u.test(host)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Order advertised addresses by probe outcome, answered first.
+ *
+ * Nothing is dropped: a host packet filter can refuse this process's own probe
+ * while a remote device still reaches it, and an address nobody tried is not
+ * evidence of anything. The panel marks the unanswered ones instead.
+ * @param {string[]} candidates - advertised base URLs.
+ * @param {Array<{ url: string, reachable: boolean }> | undefined} measured - probe results.
+ * @returns {string[]} every candidate, answered ones first.
+ */
+export function orderByReachability(candidates, measured) {
+  if (measured === undefined) return candidates
+  const answered = new Set(measured.filter(entry => entry.reachable).map(entry => entry.url))
+  return [
+    ...candidates.filter(url => answered.has(url)),
+    ...candidates.filter(url => !answered.has(url)),
+  ]
 }
 
 /**
@@ -360,6 +434,8 @@ export class Gate {
    */
   constructor(options) {
     this.options = options
+    /** Operator-supplied addresses no local interface carries (tunnel, proxy). */
+    this.extraUrls = normalizeUrls(options.extraUrls)
     this.secret = randomBytes(32)
     /** @type {Map<string, object>} */
     this.sessions = new Map()
@@ -374,6 +450,13 @@ export class Gate {
     this.upstreamCookieAt = 0
     this.failures = []
     this.log = options.log ?? (() => {})
+    /** Identity this process serves on its health route; a probe from another gate differs. */
+    this.instance = randomBytes(9).toString('base64url')
+    /** @type {Array<{ url: string, reachable: boolean, reason?: string }> | undefined} */
+    this.reachability = undefined
+    this.reachabilityAt = 0
+    /** @type {Promise<void> | undefined} */
+    this.probing = undefined
   }
 
   /** Days in the sliding idle window. */
@@ -436,7 +519,13 @@ export class Gate {
       port: typeof address === 'object' && address !== null ? address.port : this.options.bindPort,
       protocol: tls === undefined ? 'http' : 'https',
     }
-    this.log('info', `remote gate listening on ${this.listening.protocol}://${this.listening.host}:${this.listening.port}`)
+    // Measure once before the panel can ask, so the first render already names
+    // any address this process does not actually own.
+    await this.refreshReachability(true)
+    // Log the advertised URLs, not the bind wildcard: "0.0.0.0:8090" is not an
+    // address anyone can type into a browser.
+    const urls = this.urls()
+    this.log('info', `remote gate listening on ${urls.length > 0 ? urls.join(', ') : `${this.listening.protocol}://${this.listening.host}:${this.listening.port}`}`)
     return this.status()
   }
 
@@ -450,6 +539,8 @@ export class Gate {
     this.server = null
     this.listening = undefined
     this.startedAt = undefined
+    this.reachability = undefined
+    this.reachabilityAt = 0
     if (server === null) return
     await new Promise((resolve) => {
       server.close(() => { resolve() })
@@ -459,20 +550,155 @@ export class Gate {
 
   /** Listener facts for the panel. */
   status() {
+    const listening = this.server !== null && this.listening !== undefined
+    const measured = this.reachability ?? []
     return {
-      listening: this.server !== null && this.listening !== undefined,
+      listening,
       host: this.listening?.host ?? this.options.bindHost,
       port: this.listening?.port ?? this.options.bindPort,
       protocol: this.listening?.protocol ?? (this.options.tls === undefined ? 'http' : 'https'),
       startedAt: this.startedAt,
       error: this.lastError,
+      // Per-address verdicts, so the panel can name the address another
+      // program holds instead of offering a URL that answers with something
+      // else entirely.
+      addresses: {
+        measured: listening && this.reachability !== undefined,
+        reachable: listening
+          ? this.candidates().filter(url => measured.some(entry => entry.url === url && entry.reachable))
+          : [],
+        unreachable: measured
+          .filter(entry => !entry.reachable)
+          .map(entry => ({ url: entry.url, reason: entry.reason ?? 'unreachable' })),
+      },
     }
   }
 
-  /** Advertised base URLs, one per reachable interface address. */
+  /**
+   * Advertised base URLs before any reachability measurement.
+   *
+   * Loopback comes last: the panel tells the operator to open one of these on a
+   * phone, where `127.0.0.1` names the phone itself, so the first entry should
+   * be an address another device can actually use.
+   */
+  candidates() {
+    if (this.server === null || this.listening === undefined) return []
+    const { protocol, host, port } = this.listening
+    const urls = bindAddresses(host).map(address => `${protocol}://${address}:${port}/`)
+    // Configured addresses come first: an address the operator reached this
+    // host on deliberately is the one to hand a phone.
+    const configured = this.extraUrls.filter(url => !urls.includes(url))
+    const loopbacks = urls.filter(isLoopbackUrl)
+    return [...configured, ...urls.filter(url => !isLoopbackUrl(url)), ...loopbacks]
+  }
+
+  /** Advertised base URLs, answered addresses first. */
   urls() {
-    const status = this.status()
-    return bindAddresses(status.host).map(address => `${status.protocol}://${address}:${status.port}/`)
+    return orderByReachability(this.candidates(), this.reachability)
+  }
+
+  /**
+   * Ask one advertised address whether this very gate answers there.
+   *
+   * Binding the wildcard can succeed while a more specific address of the same
+   * port still belongs to another process — the kernel routes that address to
+   * the narrower bind, so `127.0.0.1` can answer with a stranger's page. The
+   * health route echoes {@link Gate.instance}, which is what separates "this
+   * gate answers" from "something answers".
+   * @param {string} url - candidate base URL.
+   * @returns {Promise<{ reachable: boolean, reason?: string }>} probe verdict.
+   */
+  probe(url) {
+    const target = new URL(HEALTH_PATH, url)
+    const hostname = target.hostname.startsWith('[') ? target.hostname.slice(1, -1) : target.hostname
+    return new Promise((resolve) => {
+      let settled = false
+      const finish = (value) => {
+        if (settled) return
+        settled = true
+        resolve(value)
+      }
+      let request
+      try {
+        request = this.requestModule(target)({
+          protocol: target.protocol,
+          hostname,
+          port: target.port,
+          path: `${target.pathname}${target.search}`,
+          method: 'GET',
+          agent: false,
+          timeout: PROBE_TIMEOUT_MS,
+          // The probe speaks to this process's own listener, whose certificate
+          // name no remote authority has to match.
+          ...(target.protocol === 'https:' ? { rejectUnauthorized: false } : {}),
+        })
+      } catch {
+        finish({ reachable: false, reason: 'unreachable' })
+        return
+      }
+      request.on('timeout', () => {
+        request.destroy()
+        finish({ reachable: false, reason: 'timeout' })
+      })
+      request.on('error', (error) => {
+        finish({ reachable: false, reason: error?.code === 'ECONNRESET' ? 'reset' : 'unreachable' })
+      })
+      request.on('response', (response) => {
+        const chunks = []
+        let size = 0
+        response.on('data', (chunk) => {
+          size += chunk.length
+          if (size > 4096) {
+            request.destroy()
+            finish({ reachable: false, reason: 'unreachable' })
+            return
+          }
+          chunks.push(chunk)
+        })
+        response.on('error', () => { finish({ reachable: false, reason: 'unreachable' }) })
+        response.on('end', () => {
+          let body
+          try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch { body = undefined }
+          if (body?.ok !== true) { finish({ reachable: false, reason: 'another-program' }); return }
+          finish(body.instance === this.instance
+            ? { reachable: true }
+            : { reachable: false, reason: 'another-gate' })
+        })
+      })
+      request.end()
+    })
+  }
+
+  /**
+   * Re-measure which advertised addresses answer as this gate.
+   * @param {boolean} [force] - ignore the cached age.
+   * @returns {Promise<void>} completion; never rejects.
+   */
+  async refreshReachability(force = false) {
+    if (this.server === null || this.listening === undefined) {
+      this.reachability = undefined
+      this.reachabilityAt = 0
+      return
+    }
+    if (!force && this.reachability !== undefined && Date.now() - this.reachabilityAt < PROBE_TTL_MS) return
+    if (this.probing !== undefined) {
+      await this.probing
+      return
+    }
+    const probing = (async () => {
+      const candidates = this.candidates()
+      const results = await Promise.all(candidates.map(async url => ({ url, ...(await this.probe(url)) })))
+      // A close() while probing makes every verdict stale.
+      if (this.server === null || this.listening === undefined) return
+      this.reachability = results
+      this.reachabilityAt = Date.now()
+      const unreachable = results.filter(entry => !entry.reachable)
+      if (unreachable.length > 0) {
+        this.log('warn', `remote gate: ${unreachable.map(entry => `${entry.url} (${entry.reason ?? 'unreachable'})`).join(', ')} did not answer as this gate`)
+      }
+    })().catch(() => undefined)
+    this.probing = probing
+    try { await probing } finally { if (this.probing === probing) this.probing = undefined }
   }
 
   /** Live gate sessions without their secrets, newest activity first. */
@@ -530,7 +756,7 @@ export class Gate {
   async handle(req, res) {
     const url = new URL(req.url ?? '/', 'http://gate.invalid')
     if (url.pathname === HEALTH_PATH) {
-      this.sendJson(res, 200, { ok: true, listening: this.server !== null })
+      this.sendJson(res, 200, { ok: true, listening: this.server !== null, instance: this.instance })
       return
     }
     if (url.pathname === LOGIN_PATH) {

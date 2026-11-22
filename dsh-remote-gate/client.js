@@ -36,6 +36,15 @@ window.__ModuleLoader__.load({
       copied: '已复制',
       addressesHint: '在手机或其他电脑上打开上面的地址，输入访问密码后即可完整使用 DSH。',
       proxyHint: '这些地址只开放登录页，未通过验证的请求不会到达 DSH 本体。',
+      addressConflict: '这些地址没有响应本插件，可能是别的程序占用了这个端口，或该网卡无法在本机回环访问：',
+      reasonAnotherProgram: '这个地址由其他程序占用',
+      reasonAnotherGate: '这个地址已由另一个远程访问门卫占用',
+      reasonTimeout: '没有响应',
+      reasonReset: '连接被重置',
+      reasonUnreachable: '无法连接',
+      addressConflictHint: '如果本机地址被占用，请在插件配置里换一个 bindPort；其余地址仍可正常使用。',
+      extraHint: '通过节点小宝、Tailscale 等组网软件访问时，请把它的内网地址加进插件配置的 extraUrls，这里就会显示并自动检测。',
+      localOnly: '只在这台电脑上可用',
       passwordTitle: '访问密码',
       passwordSet: '已设置访问密码。',
       passwordUnset: '还没有设置访问密码，远程设备无法通过验证。',
@@ -94,6 +103,15 @@ window.__ModuleLoader__.load({
       copied: 'Copied',
       addressesHint: 'Open one of these addresses on a phone or another computer, enter the access password, and DSH opens fully.',
       proxyHint: 'Only the sign-in page is served until a device verifies; unverified requests never reach DSH itself.',
+      addressConflict: 'These addresses did not answer as this plugin — another program may hold the port, or the interface refuses local loopback access:',
+      reasonAnotherProgram: 'another program answers on this address',
+      reasonAnotherGate: 'another remote-access gate already holds this address',
+      reasonTimeout: 'no answer',
+      reasonReset: 'the connection was dropped',
+      reasonUnreachable: 'unreachable',
+      addressConflictHint: 'If a local address is taken, choose another bindPort in the plugin configuration; the remaining addresses keep working.',
+      extraHint: 'To reach this host through a private-network tool (Node Xiaobao, Tailscale, …), add its address to extraUrls in the plugin configuration; it then appears here and is checked automatically.',
+      localOnly: 'this computer only',
       passwordTitle: 'Access password',
       passwordSet: 'An access password is set.',
       passwordUnset: 'No access password is set, so remote devices cannot verify.',
@@ -199,6 +217,26 @@ window.__ModuleLoader__.load({
 }
 .rg-url a { color: var(--dsw-alias-brand-primary); text-decoration: none; }
 .rg-url a:hover { text-decoration: underline; }
+.rg-tag {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 11.5px;
+  color: var(--dsw-alias-label-secondary);
+  border: 1px solid var(--dsw-alias-border-l1);
+}
+.rg-warn {
+  padding: 11px 13px;
+  border-radius: 11px;
+  border: 1px solid var(--dsw-alias-state-warning-border, var(--dsw-alias-border-l1));
+  background: var(--dsw-alias-bg-layer-2);
+  display: grid;
+  gap: 7px;
+}
+.rg-warn-title { margin: 0; font-size: 13px; font-weight: 620; color: var(--dsw-alias-label-primary); }
+.rg-warn-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 12.5px; color: var(--dsw-alias-label-secondary); }
+.rg-warn-list code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
 .rg-btn {
   font: inherit; font-size: 13px; font-weight: 600;
   padding: 6px 13px; border-radius: 9px;
@@ -313,11 +351,26 @@ window.__ModuleLoader__.load({
       }, copied ? t('copied') : t('copy'))
     }
 
+    /** Loopback hosts: \`127.0.0.0/8\` and \`::1\`. */
+    const LOOPBACK = /^(?:https?:\/\/)?(?:127\.|\[::1\])/u
+
+    /** Copy key for one probe verdict. */
+    const REASON_KEYS = {
+      'another-program': 'reasonAnotherProgram',
+      'another-gate': 'reasonAnotherGate',
+      timeout: 'reasonTimeout',
+      reset: 'reasonReset',
+      unreachable: 'reasonUnreachable',
+    }
+
     /** The gate card: status, addresses, and the three setup steps. */
     function StatusCard({ t, state, onRetry }) {
       const status = state?.status ?? {}
       const tone = status.listening ? 'on' : status.error ? 'error' : 'idle'
       const label = status.listening ? t('statusOn') : status.error ? t('statusError') : t('statusOff')
+      // An address that answers with something else is worse than one that is
+      // simply down: the phone gets a stranger's page and the panel looks fine.
+      const conflicts = status.addresses?.unreachable ?? []
       return h('section', { className: 'rg-card', 'aria-labelledby': 'rg-status-title' },
         h('div', { className: 'rg-card-head' },
           h('h2', { className: 'rg-card-title', id: 'rg-status-title' }, t('listenAddress')),
@@ -332,10 +385,25 @@ window.__ModuleLoader__.load({
           : h('div', { className: 'rg-urls' },
             state.urls.map(url => h('div', { className: 'rg-url', key: url },
               h('a', { href: url, target: '_blank', rel: 'noreferrer' }, url),
+              // A phone that opens 127.0.0.1 reaches itself, so say which
+              // addresses only work on this machine.
+              LOOPBACK.test(url) ? h('span', { className: 'rg-tag' }, t('localOnly')) : null,
               h(CopyButton, { t, text: url }),
             )),
           ),
+        conflicts.length > 0
+          ? h('div', { className: 'rg-warn', role: 'status' },
+            h('p', { className: 'rg-warn-title' }, t('addressConflict')),
+            h('ul', { className: 'rg-warn-list' },
+              conflicts.map(entry => h('li', { key: entry.url },
+                h('code', null, entry.url), ' — ',
+                t(REASON_KEYS[entry.reason] ?? 'reasonUnreachable'))),
+            ),
+            h('p', { className: 'rg-small' }, t('addressConflictHint')),
+          )
+          : null,
         h('p', { className: 'rg-muted' }, t('addressesHint')),
+        h('p', { className: 'rg-muted rg-small' }, t('extraHint')),
         h('ol', { className: 'rg-steps' },
           h('li', null, t('setupStep1')),
           h('li', null, t('setupStep2')),

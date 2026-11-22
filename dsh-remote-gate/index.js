@@ -7,9 +7,10 @@
  * forwarded request carries a DSH browser cookie this plugin mints through the
  * launch-token exchange and never exposes to the remote device.
  *
- * The panel talks to this half over `/_remote-gate/api`, a route fenced by
- * DSH's own browser authentication (`connection.requestRejection`), so only an
- * already-authenticated DSH page can read or change the gate.
+ * The panel talks to this half over `/_remote-gate/api`. WebServer admits the
+ * route under its default `required` policy and DSH's browser-authentication
+ * provider supplies the Peer, so only an already-authenticated DSH page can
+ * read or change the gate.
  *
  * Persisted state — the scrypt password verifier and the idle window — lives in
  * a `credentials` record, never in configuration or a file this plugin writes
@@ -19,12 +20,15 @@
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto'
 import { hostname } from 'node:os'
 import { promisify } from 'node:util'
-import { Gate } from './gate.js'
+import { Gate, normalizeUrls } from './gate.js'
 
 const scrypt = promisify(scryptCallback)
 
 /** Route prefix for the panel's management API. */
 const API_PREFIX = '/_remote-gate/api'
+
+/** Query parameter the default authentication provider signs its entry URL with. */
+const TOKEN_QUERY = 'token'
 
 /** Credentials record holding this plugin's persisted settings. */
 const RECORD_SCOPE = 'dsh-remote-gate'
@@ -41,8 +45,16 @@ const MIN_PASSWORD_LENGTH = 8
 const MAX_PASSWORD_LENGTH = 200
 const MAX_BODY_BYTES = 16 * 1024
 
-/** Services required before the gate can listen and fence its panel API. */
-export const inject = ['webServer', 'connection', 'credentials']
+/**
+ * Services required before the gate can listen and fence its panel API.
+ *
+ * The browser-authentication provider is deliberately not a dependency here:
+ * WebServer admits the panel route by its own policy, and the gate asks the
+ * loaded provider for this Host's signed entry URL over `webserver/entry-url`.
+ * A composition without that provider still keeps the panel fenced (required
+ * routes answer 503) but cannot forward.
+ */
+export const inject = ['webServer', 'credentials']
 
 /** Stable Cordis plugin name. */
 export const name = 'remote-gate'
@@ -172,6 +184,9 @@ export async function apply(ctx, config) {
     bindHost: config?.bindHost ?? DEFAULTS.bindHost,
     bindPort: config?.bindPort ?? DEFAULTS.bindPort,
     tls: config?.tls,
+    // Addresses a tunnel, port forward, or private-network product exposes this
+    // host on: no interface walk can find them, so the operator names them.
+    extraUrls: normalizeUrls(config?.extraUrls),
     idleDays: state.idleDays,
     hostLabel: hostname(),
     upstreamOrigin: () => ctx.webServer.getOrigin(),
@@ -199,7 +214,10 @@ export async function apply(ctx, config) {
     }
   }
 
-  const stateView = () => {
+  const stateView = async () => {
+    // Cached for a minute inside the gate, so this only measures when the
+    // answer can actually have changed.
+    await gate.refreshReachability()
     const status = gate.status()
     return {
       configured: state.verifier !== undefined,
@@ -214,17 +232,15 @@ export async function apply(ctx, config) {
   const route = {
     kind: 'prefix',
     path: API_PREFIX,
+    // WebServer's default admission already requires a live browser Peer;
+    // stated explicitly because this route changes the gate's settings.
+    auth: 'required',
     handler: async (req, res) => {
-      const rejection = ctx.connection.requestRejection(req)
-      if (rejection !== undefined) {
-        sendJson(res, rejection, { error: rejection === 401 ? 'unauthenticated' : 'forbidden' })
-        return
-      }
       const url = new URL(req.url ?? '/', 'http://remote-gate.invalid')
       const action = url.pathname.slice(API_PREFIX.length) || '/'
       try {
         if (action === '/state' && (req.method === 'GET' || req.method === 'HEAD')) {
-          sendJson(res, 200, stateView())
+          sendJson(res, 200, await stateView())
           return
         }
         if (req.method !== 'POST') {
@@ -247,7 +263,7 @@ export async function apply(ctx, config) {
           state.verifier = verifier
           // A new password invalidates every device that signed in with the old one.
           gate.revokeAll()
-          sendJson(res, 200, stateView())
+          sendJson(res, 200, await stateView())
           return
         }
         if (action === '/settings') {
@@ -259,18 +275,18 @@ export async function apply(ctx, config) {
           await save({ idleDays })
           state.idleDays = idleDays
           gate.setIdleDays(idleDays)
-          sendJson(res, 200, stateView())
+          sendJson(res, 200, await stateView())
           return
         }
         if (action === '/revoke') {
           const id = typeof body.id === 'string' ? body.id : ''
           const revoked = gate.revoke(id)
-          sendJson(res, revoked ? 200 : 404, { ...stateView(), revoked })
+          sendJson(res, revoked ? 200 : 404, { ...(await stateView()), revoked })
           return
         }
         if (action === '/revoke-all') {
           gate.revokeAll()
-          sendJson(res, 200, stateView())
+          sendJson(res, 200, await stateView())
           return
         }
         sendJson(res, 404, { error: 'unknown-action' })
@@ -285,14 +301,53 @@ export async function apply(ctx, config) {
 }
 
 /**
+ * Collect this Host's complete entry URLs.
+ *
+ * WebServer declares `webserver/entry-url` for exactly this question: listeners
+ * append complete entry URLs for a supplied base URL. The Host's authentication
+ * provider contributes the one URL carrying this process's launch token, which
+ * keeps DSH's token out of this plugin's own configuration.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - host context.
+ * @returns {Array<{ label?: string, url: string, open?: boolean }>} contributed entries.
+ */
+function collectEntryUrls(ctx) {
+  /** @type {Array<{ label?: string, url: string, open?: boolean }>} */
+  const entries = []
+  // The event's subject is the WebServer instance, so only listeners bound to
+  // this server answer, and no other server's entries leak in.
+  ctx.emit(ctx.webServer, 'webserver/entry-url', ctx.webServer.getOrigin(), entries)
+  return entries
+}
+
+/**
+ * The signed entry URL of this process's launch token.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - host context.
+ * @returns {string} URL carrying the launch token as its only credential.
+ */
+function authenticatedEntryUrl(ctx) {
+  const entries = collectEntryUrls(ctx)
+  const signed = entries.filter((entry) => {
+    try {
+      return new URL(entry.url).searchParams.has(TOKEN_QUERY)
+    } catch {
+      return false
+    }
+  })
+  const entry = signed.find(candidate => candidate.open === true) ?? signed[0]
+  if (entry === undefined) {
+    throw new Error('no entry URL carried a launch token; is @deepseek-ai/dsh-host-authentication-token loaded?')
+  }
+  return entry.url
+}
+
+/**
  * Obtain a DSH browser cookie for this process by redeeming the launch token
  * against the loopback listener, the same exchange a local browser performs.
  * @param {import('@deepseek-ai/cordis').Context} ctx - host context.
  * @returns {Promise<string>} `name=value` pairs for the gate's Cookie header.
  */
 async function mintUpstreamCookie(ctx) {
-  const origin = ctx.webServer.getOrigin()
-  const loginUrl = ctx.connection.authenticatedUrl(origin)
+  const loginUrl = authenticatedEntryUrl(ctx)
   const response = await fetch(loginUrl, { redirect: 'manual', headers: { accept: 'text/html' } })
   const cookies = response.headers.getSetCookie?.() ?? []
   const pairs = []

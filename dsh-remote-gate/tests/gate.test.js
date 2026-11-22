@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { after, before, test } from 'node:test'
-import { Gate, safeNext } from '../gate.js'
+import { Gate, bindAddresses, isLoopbackUrl, normalizeUrls, orderByReachability, safeNext } from '../gate.js'
 
 const PASSWORD = 'correct horse battery staple'
 const UPSTREAM_COOKIE = 'dsh-auth-test=upstream-secret'
@@ -170,7 +170,9 @@ test('signing out revokes the cookie', async () => {
 })
 
 test('an idle session expires while an active one keeps sliding', async () => {
-  const started = await startGate(upstream.origin, { idleDays: 1, idleMs: 120 })
+  // Generous margins: test files run in parallel processes, so a 120ms window
+  // made this pass or fail on scheduler noise.
+  const started = await startGate(upstream.origin, { idleDays: 1, idleMs: 600 })
   const login = await call(started.base, '/_gate/login', {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -178,11 +180,11 @@ test('an idle session expires while an active one keeps sliding', async () => {
   })
   const cookie = login.headers.get('set-cookie').split(';')[0]
   for (let round = 0; round < 3; round += 1) {
-    await new Promise(resolve => setTimeout(resolve, 60))
+    await new Promise(resolve => setTimeout(resolve, 200))
     const response = await call(started.base, '/', { ...htmlNavigation, headers: { ...htmlNavigation.headers, cookie } })
     assert.equal(response.status, 200, 'a request inside the idle window keeps the session')
   }
-  await new Promise(resolve => setTimeout(resolve, 180))
+  await new Promise(resolve => setTimeout(resolve, 800))
   const expired = await call(started.base, '/', { ...htmlNavigation, headers: { ...htmlNavigation.headers, cookie } })
   assert.equal(expired.status, 303)
   await started.gate.close()
@@ -297,4 +299,154 @@ test('the gate cookie is refreshed as its remaining half-life runs out', async (
   assert.match(response.headers.get('set-cookie') ?? '', /^dsh_gate=v1\./)
   void DAY
   await started.gate.close()
+})
+
+test('address enumeration follows the bound address family', () => {
+  // 0.0.0.0 is the IPv4 wildcard: an IPv6 URL there would never answer.
+  const v4 = bindAddresses('0.0.0.0')
+  assert.ok(v4.includes('127.0.0.1'))
+  assert.ok(v4.every(address => !address.startsWith('[')))
+  // :: is Node's dual-stack wildcard.
+  const both = bindAddresses('::')
+  assert.ok(both.includes('::1'))
+  assert.equal(bindAddresses('192.168.1.20').length, 1)
+  assert.deepEqual(bindAddresses('fd00::1'), ['[fd00::1]'])
+})
+
+test('reachability order keeps every address and puts answered ones first', () => {
+  const candidates = ['http://a/', 'http://b/', 'http://c/']
+  assert.deepEqual(orderByReachability(candidates, undefined), candidates)
+  assert.deepEqual(
+    orderByReachability(candidates, [
+      { url: 'http://a/', reachable: false },
+      { url: 'http://b/', reachable: true },
+      { url: 'http://c/', reachable: false },
+    ]),
+    ['http://b/', 'http://a/', 'http://c/'],
+  )
+  // An address nobody measured is not evidence of a problem.
+  assert.deepEqual(orderByReachability(['http://x/'], []), ['http://x/'])
+})
+
+test('a probe separates this gate from another program on the same address', async () => {
+  const started = await startGate(upstream.origin)
+  const own = `http://127.0.0.1:${String(started.gate.status().port)}/`
+  assert.deepEqual(await started.gate.probe(own), { reachable: true })
+
+  // A stranger answering 200 with some other JSON body.
+  const stranger = createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ ok: true, instance: 'not-this-gate' }))
+  })
+  await new Promise(resolve => stranger.listen(0, '127.0.0.1', resolve))
+  const strangerUrl = `http://127.0.0.1:${String(stranger.address().port)}/`
+  assert.deepEqual(await started.gate.probe(strangerUrl), { reachable: false, reason: 'another-gate' })
+
+  // A plain static server (this is what a stray `python -m http.server` looks like).
+  const plain = createServer((_req, res) => {
+    res.writeHead(404, { 'content-type': 'text/html' })
+    res.end('<h1>Error response</h1>')
+  })
+  await new Promise(resolve => plain.listen(0, '127.0.0.1', resolve))
+  const plainUrl = `http://127.0.0.1:${String(plain.address().port)}/`
+  assert.deepEqual(await started.gate.probe(plainUrl), { reachable: false, reason: 'another-program' })
+
+  // A probed server may still hold a keep-alive socket, which would keep
+  // close() from ever calling back.
+  const stop = server => new Promise((resolve) => {
+    server.closeAllConnections?.()
+    server.close(resolve)
+  })
+  await stop(stranger)
+  await stop(plain)
+  await started.gate.close()
+
+  // A closed listener refuses the connection outright.
+  assert.deepEqual(await started.gate.probe(own), { reachable: false, reason: 'unreachable' })
+})
+
+test('the status view reports which advertised addresses answered', async () => {
+  const started = await startGate(upstream.origin)
+  const status = started.gate.status()
+  assert.equal(status.addresses.measured, true)
+  assert.deepEqual(status.addresses.reachable, started.gate.candidates())
+  assert.deepEqual(status.addresses.unreachable, [])
+  assert.deepEqual(started.gate.urls(), started.gate.candidates())
+  await started.gate.close()
+  // After close there is nothing advertised and nothing to report.
+  assert.deepEqual(started.gate.urls(), [])
+  assert.deepEqual(started.gate.status().addresses.reachable, [])
+})
+
+test('a loopback-only listener advertises exactly its loopback address', async () => {
+  const started = await startGate(upstream.origin)
+  const urls = started.gate.urls()
+  assert.deepEqual(urls, [`http://127.0.0.1:${String(started.gate.status().port)}/`])
+  assert.equal(isLoopbackUrl(urls[0]), true)
+  await started.gate.close()
+})
+
+test('a wildcard listener puts reachable non-loopback addresses first', async () => {
+  const started = await startGate(upstream.origin, { bindHost: '0.0.0.0' })
+  const urls = started.gate.urls()
+  const status = started.gate.status()
+  assert.equal(status.host, '0.0.0.0')
+  // The advertisement orders loopback last, so a phone opening the first
+  // address reaches this host rather than itself. (Probe verdicts may reorder
+  // the list further; every address stays present either way.)
+  const candidates = started.gate.candidates()
+  assert.equal(isLoopbackUrl(candidates.at(-1)), true)
+  assert.equal(isLoopbackUrl(candidates[0]), false)
+  assert.ok(candidates.length > 1, 'this host has at least one non-loopback interface')
+  assert.deepEqual([...urls].sort(), [...candidates].sort())
+  await started.gate.close()
+})
+
+test('startup logs the addresses a person can type, not the bind wildcard', async () => {
+  const logs = []
+  const gate = new Gate({
+    bindHost: '0.0.0.0', bindPort: 0, idleDays: 7,
+    upstreamOrigin: () => upstream.origin,
+    mintUpstreamCookie: async () => UPSTREAM_COOKIE,
+    hasPassword: async () => true,
+    verifyPassword: async () => true,
+    hostLabel: 'test-host',
+    log: (_level, message) => { logs.push(message) },
+  })
+  await gate.listen()
+  const announcement = logs.find(line => line.includes('listening on'))
+  assert.ok(announcement !== undefined, 'the listener announces its URLs')
+  // "0.0.0.0:8090" is a bind target, never something to open in a browser.
+  assert.ok(!announcement.includes('0.0.0.0'), announcement)
+  assert.ok(announcement.includes('127.0.0.1'), announcement)
+  for (const url of gate.urls()) assert.ok(announcement.includes(url), `missing ${url}`)
+  await gate.close()
+})
+
+test('configured tunnel addresses are advertised, probed, and never malformed', async () => {
+  const started = await startGate(upstream.origin, {
+    bindHost: '127.0.0.1',
+    extraUrls: ['http://100.99.1.1:8090', ' http://100.99.1.2:8090/ ', 'not-a-url', 'ftp://x/'],
+  })
+  const gate = started.gate
+  // Configuration order holds before any probe reorders by reachability.
+  const candidates = gate.candidates()
+  assert.deepEqual(candidates.slice(0, 2), ['http://100.99.1.1:8090/', 'http://100.99.1.2:8090/'])
+  const urls = gate.urls()
+  // Every configured address survives the probe reorder; junk never appears.
+  assert.deepEqual([...urls].sort(), [...candidates].sort())
+  assert.ok(urls.every(url => !url.includes('not-a-url') && !url.startsWith('ftp:')))
+  // A configured address this host does not answer is reported, not hidden.
+  const measured = gate.status().addresses.unreachable
+  assert.ok(measured.some(entry => entry.url === 'http://100.99.1.1:8090/'))
+  await gate.close()
+})
+
+test('normalizeUrls accepts a bare string and rejects anything unusable', () => {
+  assert.deepEqual(normalizeUrls('http://100.66.1.1:8090'), ['http://100.66.1.1:8090/'])
+  assert.deepEqual(normalizeUrls('https://host/gate'), ['https://host/gate/'])
+  assert.deepEqual(normalizeUrls('http://h:1/a?b=1#c'), ['http://h:1/a/'])
+  assert.deepEqual(normalizeUrls(['http://a:1/', 'http://a:1/']), ['http://a:1/'])
+  assert.deepEqual(normalizeUrls([undefined, null, 42, '', '  ', 'mailto:x@y']), [])
+  assert.deepEqual(normalizeUrls(undefined), [])
 })
