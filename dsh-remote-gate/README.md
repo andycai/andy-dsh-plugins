@@ -28,7 +28,14 @@ ZeroTier, …) can use DSH without ever handling DSH's own access token.
   `/api`, uploads, and streaming responses are all proxied, so the phone gets
   the complete GUI.
 - **Panel controls.** Addresses to open (one per reachable interface), set or
-  change the password, tune the lifetime, and list or revoke verified devices.
+  change the password, tune the lifetime, move the listening port, and list or
+  revoke verified devices.
+
+Changing the port in the panel rebinds the listener immediately — no restart —
+and keeps verified devices signed in, because the gate cookie is scoped to the
+host rather than the port. A port that cannot be bound leaves the gate on the
+previous one and reports the failure instead of going offline, and a refused
+port is never written to the settings record.
 
 Verified devices do not appear in DSH's session list; they are gate sessions
 only. Changing the password signs every device out.
@@ -62,7 +69,8 @@ The row lives in the bundle patch; override it in the profile's
     bindHost: '0.0.0.0'   # 0.0.0.0 = LAN + overlay interfaces; or one concrete IP
     bindPort: 8090         # the gate's own port, separate from DSH's listener
     idleDays: 7            # sign in again after this many idle days
-    enabled: true
+    enabled: true          # bindPort and idleDays are defaults: once changed in
+                           # the panel, the stored value wins on the next start
     # Addresses a tunnel or port forward exposes this host on. They are on no
     # local interface, so the gate cannot discover them on its own:
     # extraUrls:
@@ -73,7 +81,9 @@ The row lives in the bundle patch; override it in the profile's
 
 An `extraUrls` entry appears in the panel like any other address and is probed
 the same way, so a tunnel address that stops answering is reported instead of
-silently offered. Declaring the full row in the profile's `cordis.patch.yml`
+silently offered. Write it without a port (`http://100.66.1.1/`) when it should
+follow whatever port the gate listens on, or with one (`http://100.66.1.1:8090/`)
+to pin it. Declaring the full row in the profile's `cordis.patch.yml`
 overrides the bundle's defaults, so repeat `bindHost`/`bindPort`/`idleDays`
 there.
 

@@ -41,6 +41,9 @@ const DEFAULTS = {
   enabled: true,
 }
 
+/** Lowest port an unprivileged process may bind. */
+const MIN_PORT = 1024
+
 const MIN_PASSWORD_LENGTH = 8
 const MAX_PASSWORD_LENGTH = 200
 const MAX_BODY_BYTES = 16 * 1024
@@ -139,6 +142,16 @@ function validIdleDays(value) {
 }
 
 /**
+ * Validate one listener port.
+ *
+ * Ports below 1024 need privileges this plugin never asks for, so rejecting
+ * them here gives a clear message instead of an EACCES at bind time.
+ */
+function validPort(value) {
+  return Number.isInteger(value) && value >= 0 && value <= 65535 ? value : undefined
+}
+
+/**
  * Start the gate, its management route, and keep them in step with settings.
  * @param {import('@deepseek-ai/cordis').Context} ctx - host plugin context.
  * @param {{ bindHost?: string, bindPort?: number, idleDays?: number, enabled?: boolean, tls?: { certFile: string, keyFile: string } }} [config] - deployment values from the plugin row.
@@ -149,8 +162,14 @@ export async function apply(ctx, config) {
   // form directly so this bundle needs no dependency on it.
   const key = `${RECORD_SCOPE}/${RECORD_ID}`
 
-  /** @type {{ verifier?: object, idleDays: number }} */
-  const state = { verifier: undefined, idleDays: validIdleDays(config?.idleDays) ?? DEFAULTS.idleDays }
+  /** @type {{ verifier?: object, idleDays: number, bindPort: number }} */
+  const state = {
+    verifier: undefined,
+    idleDays: validIdleDays(config?.idleDays) ?? DEFAULTS.idleDays,
+    // The row's config is the default; a port changed in the panel is stored
+    // and wins from then on, the same way the idle window does.
+    bindPort: validPort(config?.bindPort) ?? DEFAULTS.bindPort,
+  }
 
   /** Reload persisted state and apply the idle window to the live gate. */
   const load = async () => {
@@ -166,8 +185,13 @@ export async function apply(ctx, config) {
       if (payload.verifier !== undefined) state.verifier = payload.verifier
       const idleDays = validIdleDays(payload.idleDays)
       if (idleDays !== undefined) state.idleDays = idleDays
+      const bindPort = validPort(payload.bindPort)
+      if (bindPort !== undefined) state.bindPort = bindPort
     }
     gate.setIdleDays(state.idleDays)
+    // load() runs before listen(), so a stored port is adopted without moving
+    // the socket; a later read would need rebind() instead.
+    if (gate.server === null) gate.bindPort = state.bindPort
   }
 
   /** Persist one patch into the existing record. */
@@ -182,7 +206,7 @@ export async function apply(ctx, config) {
 
   const gate = new Gate({
     bindHost: config?.bindHost ?? DEFAULTS.bindHost,
-    bindPort: config?.bindPort ?? DEFAULTS.bindPort,
+    bindPort: state.bindPort,
     tls: config?.tls,
     // Addresses a tunnel, port forward, or private-network product exposes this
     // host on: no interface walk can find them, so the operator names them.
@@ -210,7 +234,7 @@ export async function apply(ctx, config) {
     } catch (error) {
       // A busy port must not fail the whole plugin: the panel has to stay
       // reachable so the address can be changed.
-      logger.warn(`remote-gate: cannot listen on ${config?.bindHost ?? DEFAULTS.bindHost}:${String(config?.bindPort ?? DEFAULTS.bindPort)}: ${error instanceof Error ? error.message : String(error)}`)
+      logger.warn(`remote-gate: cannot listen on ${gate.status().host}:${String(gate.bindPort)}: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
 
@@ -226,6 +250,7 @@ export async function apply(ctx, config) {
       urls: status.listening ? gate.urls() : [],
       sessions: gate.sessionList(),
       recordKey: key,
+      limits: { minPort: MIN_PORT, maxPort: 65535, minIdleDays: 1, maxIdleDays: 365 },
     }
   }
 
@@ -267,14 +292,44 @@ export async function apply(ctx, config) {
           return
         }
         if (action === '/settings') {
-          const idleDays = validIdleDays(body.idleDays)
-          if (idleDays === undefined) {
-            sendJson(res, 400, { error: 'invalid-idle-days', min: 1, max: 365 })
+          const patch = {}
+          if (body.idleDays !== undefined) {
+            const idleDays = validIdleDays(body.idleDays)
+            if (idleDays === undefined) {
+              sendJson(res, 400, { error: 'invalid-idle-days', min: 1, max: 365 })
+              return
+            }
+            patch.idleDays = idleDays
+          }
+          if (body.bindPort !== undefined) {
+            const bindPort = validPort(body.bindPort)
+            // An operator-chosen port must be one an unprivileged gate can bind,
+            // and an ephemeral 0 would move on every restart.
+            if (bindPort === undefined || bindPort < MIN_PORT) {
+              sendJson(res, 400, { error: 'invalid-port', min: MIN_PORT, max: 65535 })
+              return
+            }
+            patch.bindPort = bindPort
+          }
+          if (patch.idleDays === undefined && patch.bindPort === undefined) {
+            sendJson(res, 400, { error: 'nothing-to-change' })
             return
           }
-          await save({ idleDays })
-          state.idleDays = idleDays
-          gate.setIdleDays(idleDays)
+          // Move the listener before persisting: a port this host cannot bind
+          // must not become the remembered choice.
+          if (patch.bindPort !== undefined && patch.bindPort !== gate.bindPort) {
+            const moved = await gate.rebind(patch.bindPort)
+            if (!moved.ok) {
+              sendJson(res, 409, { error: 'bind-failed', message: moved.message })
+              return
+            }
+            state.bindPort = patch.bindPort
+          }
+          if (patch.idleDays !== undefined) {
+            state.idleDays = patch.idleDays
+            gate.setIdleDays(patch.idleDays)
+          }
+          await save(patch)
           sendJson(res, 200, await stateView())
           return
         }

@@ -143,6 +143,60 @@ test('the panel API answers without a connection service', async () => {
   assert.deepEqual(unexpected, [])
 })
 
+test('the panel changes the listening port and remembers the choice', async () => {
+  const before = await fetch(`${ctx.panel}/_remote-gate/api/state`)
+  const started = await before.json()
+  const firstPort = started.status.port
+
+  // Out-of-range values are refused and change nothing.
+  for (const bad of [80, 70000, 'abc']) {
+    const refused = await fetch(`${ctx.panel}/_remote-gate/api/settings`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ bindPort: bad }),
+    })
+    assert.equal(refused.status, 400)
+    assert.equal((await refused.json()).error, 'invalid-port')
+  }
+
+  const moved = await fetch(`${ctx.panel}/_remote-gate/api/settings`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ bindPort: 18090 }),
+  })
+  assert.equal(moved.status, 200)
+  const state = await moved.json()
+  assert.equal(state.status.port, 18090)
+  assert.notEqual(state.status.port, firstPort)
+  assert.ok(state.urls.every(url => url.includes(':18090/')))
+
+  // The choice is in the credential record, not only in memory.
+  const record = await ctx.credentials.readRecord('dsh-remote-gate/settings')
+  assert.equal(record.payload.bindPort, 18090)
+
+  // A port another listener holds is refused, and the gate keeps its own.
+  const squatter = createServer((_req, res) => { res.end() })
+  await new Promise((resolve) => { squatter.listen(0, '127.0.0.1', resolve) })
+  const taken = squatter.address().port
+  const refused = await fetch(`${ctx.panel}/_remote-gate/api/settings`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ bindPort: taken }),
+  })
+  assert.equal(refused.status, 409)
+  assert.equal((await refused.json()).error, 'bind-failed')
+  const after = await (await fetch(`${ctx.panel}/_remote-gate/api/state`)).json()
+  assert.equal(after.status.port, 18090)
+  await new Promise((resolve) => { squatter.closeAllConnections?.(); squatter.close(resolve) })
+
+  // Leave the fixture on its original port for the forwarding test.
+  await fetch(`${ctx.panel}/_remote-gate/api/settings`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ bindPort: Number(firstPort) }),
+  })
+  gateBase = `http://127.0.0.1:${String(firstPort)}`
+})
 test('forwarding mints the DSH cookie from the contributed entry URL', async () => {
   const login = await fetch(`${gateBase}/_gate/login?next=/`, {
     method: 'POST',

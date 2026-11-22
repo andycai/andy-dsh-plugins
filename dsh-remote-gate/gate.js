@@ -149,6 +149,23 @@ export function normalizeUrls(value) {
 }
 
 /**
+ * Apply the listener port to an address that does not name one.
+ *
+ * A configured tunnel address without a port means "whatever port the gate is
+ * listening on", so it keeps working after the operator moves the gate instead
+ * of silently pointing at the old port.
+ * @param {string} url - configured base URL.
+ * @param {number} port - port the gate currently listens on.
+ * @returns {string} the base URL with that port.
+ */
+export function withPort(url, port) {
+  const parsed = new URL(url)
+  if (parsed.port !== '') return parsed.href
+  parsed.port = String(port)
+  return parsed.href
+}
+
+/**
  * Whether an advertised URL names this host's own loopback interface.
  * @param {string} url - candidate base URL.
  * @returns {boolean} true for `127.0.0.0/8` and `::1`.
@@ -436,6 +453,8 @@ export class Gate {
     this.options = options
     /** Operator-supplied addresses no local interface carries (tunnel, proxy). */
     this.extraUrls = normalizeUrls(options.extraUrls)
+    /** Port this gate binds (or will bind); the panel may change it. */
+    this.bindPort = options.bindPort
     this.secret = randomBytes(32)
     /** @type {Map<string, object>} */
     this.sessions = new Map()
@@ -457,6 +476,52 @@ export class Gate {
     this.reachabilityAt = 0
     /** @type {Promise<void> | undefined} */
     this.probing = undefined
+    /** @type {Promise<{ ok: boolean, message?: string }> | undefined} */
+    this.rebinding = undefined
+  }
+
+  /**
+   * Bind the listener to another port, keeping verified devices.
+   *
+   * A port change is the fix for a port another program already holds, so a
+   * failed move must never leave the gate offline: the previous port is
+   * restored and the failure is returned to the caller.
+   * @param {number} port - new port.
+   * @returns {Promise<{ ok: true } | { ok: false, message: string }>} outcome.
+   */
+  async rebind(port) {
+    // Compare against the port actually held, not the configured value: an
+    // ephemeral bind stores 0 while listening on a concrete assigned port.
+    const held = this.server === null ? undefined : this.listening?.port ?? this.bindPort
+    if (held !== undefined && port === held) return { ok: true }
+    // One move at a time: two interleaved rebinds would fight over the socket.
+    if (this.rebinding !== undefined) await this.rebinding
+    const move = (async () => {
+      const previous = this.server === null ? undefined : this.listening?.port ?? this.bindPort
+      await this.stopListening()
+      this.bindPort = port
+      try {
+        await this.listen()
+        return { ok: true }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        this.log('warn', `remote gate: cannot listen on port ${String(port)}: ${message}`)
+        // Put the gate back where it was rather than leaving the panel and every
+        // remote device with nothing to reach.
+        if (previous !== undefined) {
+          this.bindPort = previous
+          try {
+            await this.listen()
+            return { ok: false, message: `${message}; still listening on ${String(previous)}` }
+          } catch (restoreError) {
+            this.log('error', `remote gate: restoring port ${String(previous)} failed: ${restoreError instanceof Error ? restoreError.message : String(restoreError)}`)
+          }
+        }
+        return { ok: false, message }
+      }
+    })()
+    this.rebinding = move
+    try { return await move } finally { if (this.rebinding === move) this.rebinding = undefined }
   }
 
   /** Days in the sliding idle window. */
@@ -499,7 +564,7 @@ export class Gate {
       await new Promise((resolve, reject) => {
         const onError = (error) => { reject(error) }
         server.once('error', onError)
-        server.listen(this.options.bindPort, this.options.bindHost, () => {
+        server.listen(this.bindPort, this.options.bindHost, () => {
           server.off('error', onError)
           resolve()
         })
@@ -516,7 +581,7 @@ export class Gate {
     const address = server.address()
     this.listening = {
       host: this.options.bindHost,
-      port: typeof address === 'object' && address !== null ? address.port : this.options.bindPort,
+      port: typeof address === 'object' && address !== null ? address.port : this.bindPort,
       protocol: tls === undefined ? 'http' : 'https',
     }
     // Measure once before the panel can ask, so the first render already names
@@ -535,6 +600,18 @@ export class Gate {
    */
   async close() {
     this.sessions.clear()
+    await this.stopListening()
+  }
+
+  /**
+   * Close the listener but keep the verified devices.
+   *
+   * Rebinding moves the gate to another port without signing anyone out: a gate
+   * cookie is scoped to the host, not the port, so the same browser keeps its
+   * session on the new address.
+   * @returns {Promise<void>} completion.
+   */
+  async stopListening() {
     const server = this.server
     this.server = null
     this.listening = undefined
@@ -555,7 +632,7 @@ export class Gate {
     return {
       listening,
       host: this.listening?.host ?? this.options.bindHost,
-      port: this.listening?.port ?? this.options.bindPort,
+      port: this.listening?.port ?? this.bindPort,
       protocol: this.listening?.protocol ?? (this.options.tls === undefined ? 'http' : 'https'),
       startedAt: this.startedAt,
       error: this.lastError,
@@ -587,7 +664,9 @@ export class Gate {
     const urls = bindAddresses(host).map(address => `${protocol}://${address}:${port}/`)
     // Configured addresses come first: an address the operator reached this
     // host on deliberately is the one to hand a phone.
-    const configured = this.extraUrls.filter(url => !urls.includes(url))
+    const configured = this.extraUrls
+      .map(url => withPort(url, port))
+      .filter(url => !urls.includes(url))
     const loopbacks = urls.filter(isLoopbackUrl)
     return [...configured, ...urls.filter(url => !isLoopbackUrl(url)), ...loopbacks]
   }

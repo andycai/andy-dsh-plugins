@@ -65,6 +65,15 @@ window.__ModuleLoader__.load({
       idleSave: '保存',
       idleSaved: '有效期已更新。',
       idleInvalid: '请输入 1 到 365 之间的天数。',
+      portTitle: '监听端口',
+      portHint: '远程设备用这个端口访问。改了之后要用新的地址；已通过验证的设备不用重新验证。',
+      portLabel: '端口',
+      portSave: '更换端口',
+      portSaved: '端口已更新，地址列表已刷新。',
+      portInvalid: '请输入 1024 到 65535 之间的端口。',
+      portBusy: '这个端口被占用，或者无法监听，已保留原来的端口。',
+      portCurrent: '当前端口',
+      portNote: '低于 1024 的端口需要管理员权限，这里不允许。改端口不影响本机面板。',
       sessionsTitle: '已验证的设备',
       sessionsEmpty: '还没有设备通过验证。',
       sessionUnknown: '未知设备',
@@ -132,6 +141,15 @@ window.__ModuleLoader__.load({
       idleSave: 'Save',
       idleSaved: 'Lifetime updated.',
       idleInvalid: 'Enter a number of days between 1 and 365.',
+      portTitle: 'Listening port',
+      portHint: 'Remote devices reach the gate on this port. Changing it changes their address; already verified devices stay signed in.',
+      portLabel: 'Port',
+      portSave: 'Change port',
+      portSaved: 'Port updated; the address list was refreshed.',
+      portInvalid: 'Enter a port between 1024 and 65535.',
+      portBusy: 'That port is taken or cannot be bound, so the previous port is still in use.',
+      portCurrent: 'Current port',
+      portNote: 'Ports below 1024 need administrator rights, so they are not allowed. The panel itself is unaffected.',
       sessionsTitle: 'Verified devices',
       sessionsEmpty: 'No device has verified yet.',
       sessionUnknown: 'Unknown device',
@@ -533,6 +551,55 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** Listening-port control: the fix for a port another program holds. */
+    function PortCard({ t, state, mutate }) {
+      const limits = state?.limits ?? {}
+      const min = limits.minPort ?? 1024
+      const max = limits.maxPort ?? 65535
+      const current = state?.status?.port
+      const [port, setPort] = useState(current === undefined ? '' : String(current))
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState(null)
+      const [notice, setNotice] = useState(null)
+      useEffect(() => { setPort(current === undefined ? '' : String(current)) }, [current])
+      const save = () => {
+        const value = Number(port)
+        if (!Number.isInteger(value) || value < min || value > max) { setError(t('portInvalid')); return }
+        setBusy(true)
+        setError(null)
+        setNotice(null)
+        void mutate({ action: 'settings', bindPort: value })
+          .then((outcome) => {
+            if (outcome.ok) setNotice(t('portSaved'))
+            else setError(outcome.error === 'bind-failed' ? t('portBusy') : t('portInvalid'))
+          })
+          .finally(() => { setBusy(false) })
+      }
+      return h('section', { className: 'rg-card', 'aria-labelledby': 'rg-port-title' },
+        h('div', { className: 'rg-card-head' },
+          h('h2', { className: 'rg-card-title', id: 'rg-port-title' }, t('portTitle')),
+          current === undefined
+            ? null
+            : h('span', { className: 'rg-badge', 'data-tone': 'on' },
+              h('span', { className: 'rg-dot', 'aria-hidden': true }),
+              `${t('portCurrent')}: ${current}`),
+        ),
+        h('p', { className: 'rg-muted' }, t('portHint')),
+        h('div', { className: 'rg-idle' },
+          h('label', { className: 'rg-label', htmlFor: 'rg-port', style: { margin: 0 } }, t('portLabel')),
+          h('input', {
+            id: 'rg-port', className: 'rg-input', type: 'number', min, max, inputMode: 'numeric',
+            value: port, onChange: (event) => { setPort(event.target.value); setError(null); setNotice(null) },
+          }),
+          h('button', { className: 'rg-btn', type: 'button', disabled: busy, onClick: save },
+            busy ? t('saving') : t('portSave')),
+        ),
+        h('p', { className: 'rg-muted rg-small' }, t('portNote')),
+        error !== null ? h('p', { className: 'rg-error', role: 'alert' }, error) : null,
+        notice !== null ? h('p', { className: 'rg-ok', role: 'status' }, notice) : null,
+      )
+    }
+
     /** Verified devices with revoke actions. */
     function SessionsCard({ t, state, mutate }) {
       const [notice, setNotice] = useState(null)
@@ -648,6 +715,7 @@ window.__ModuleLoader__.load({
             h(StatusCard, { key: 'status', t, state, onRetry: () => { void load() } }),
             h(PasswordCard, { key: 'password', t, state, mutate }),
             h(IdleCard, { key: 'idle', t, state, mutate }),
+            h(PortCard, { key: 'port', t, state, mutate }),
             h(SessionsCard, { key: 'sessions', t, state, mutate }),
           ]
 

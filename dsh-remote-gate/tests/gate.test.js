@@ -450,3 +450,58 @@ test('normalizeUrls accepts a bare string and rejects anything unusable', () => 
   assert.deepEqual(normalizeUrls([undefined, null, 42, '', '  ', 'mailto:x@y']), [])
   assert.deepEqual(normalizeUrls(undefined), [])
 })
+
+test('rebinding moves the listener and keeps verified devices', async () => {
+  const started = await startGate(upstream.origin)
+  const login = await call(started.base, '/_gate/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ password: PASSWORD }).toString(),
+  })
+  const cookie = login.headers.get('set-cookie').split(';')[0]
+  assert.equal(started.gate.sessionList().length, 1)
+
+  const moved = await started.gate.rebind(0)
+  assert.deepEqual(moved, { ok: true })
+  const port = started.gate.status().port
+  assert.notEqual(port, new URL(started.base).port)
+  // A gate cookie is host-scoped, not port-scoped, so the device stays in.
+  assert.equal(started.gate.sessionList().length, 1)
+  const page = await call(`http://127.0.0.1:${String(port)}`, '/', {
+    headers: { accept: 'text/html,application/xhtml+xml', cookie },
+  })
+  assert.equal(page.status, 200)
+  await started.gate.close()
+})
+
+test('a failed rebind restores the previous port instead of going dark', async () => {
+  const started = await startGate(upstream.origin)
+  // Hold a port, then ask the gate to move onto it.
+  const squatter = createServer((_req, res) => { res.end('not the gate') })
+  await new Promise(resolve => squatter.listen(0, '127.0.0.1', resolve))
+  const taken = squatter.address().port
+  const previous = started.gate.status().port
+
+  const moved = await started.gate.rebind(taken)
+  assert.equal(moved.ok, false)
+  assert.match(moved.message, /EADDRINUSE|address already in use/iu)
+  assert.match(moved.message, new RegExp(`still listening on ${String(previous)}`, 'u'))
+  // The gate is still where it was, and still serves.
+  assert.equal(started.gate.status().port, previous)
+  assert.equal((await call(started.base, '/_gate/health')).status, 200)
+  await new Promise((resolve) => { squatter.closeAllConnections?.(); squatter.close(resolve) })
+  await started.gate.close()
+})
+
+test('port-less configured addresses follow the listening port', async () => {
+  const started = await startGate(upstream.origin, { extraUrls: ['http://100.99.1.1/'] })
+  const port = started.gate.status().port
+  assert.ok(started.gate.candidates().includes(`http://100.99.1.1:${String(port)}/`))
+  const moved = await started.gate.rebind(0)
+  assert.deepEqual(moved, { ok: true })
+  const next = started.gate.status().port
+  assert.notEqual(next, port)
+  assert.ok(started.gate.candidates().includes(`http://100.99.1.1:${String(next)}/`))
+  assert.ok(!started.gate.candidates().includes(`http://100.99.1.1:${String(port)}/`))
+  await started.gate.close()
+})
