@@ -143,13 +143,14 @@ npm run verify:render -- --react /path/to/node_modules   # static render of ever
 npm run verify:mount  -- --react <nm> --react-dom <nm>   # mount with effects, log stream, error jump
 ```
 
-80 tests cover the cron parser and next-run search, state persistence and
+82 tests cover the cron parser and next-run search, state persistence and
 restart recovery, the simulator's phases/cache/failure classification, queue
 FIFO and machine exclusivity, tag dispatch and the offline-macOS wait, the
 five-minute duplicate warning, cancellation, rerun, notification mention rules,
 schedule skipping, the HTTP API's validation and admin gate, ZIP/QR output, and
 the WebSocket stream over a real socket, the Host entry itself (routes
-registered, fence applied, teardown clean), and the view helpers (commit
+registered, both `auth: 'required'`, an unadmitted request and upgrade stopped
+before the API and the log stream, teardown clean), and the view helpers (commit
 permalinks, statistics, per-profile last-build summaries).
 
 `tests/render.client.mjs` renders every page, dialog and form to static markup
@@ -203,17 +204,57 @@ Escape still closes with the current `onClose`. `ProjectForm`, `ScheduleForm`,
 `BuildDrawer`, `ConfirmDialog` and the settings dialog share the same helper,
 so they are fixed by the same change.
 
+## Adapted to DSH 0.2.2: the removed `connection` service
+
+The first release fenced its two routes by calling
+`ctx.connection.requestRejection(req)` inside its own handlers. DSH's 0.2.2
+WebServer moved authentication *ahead* of the handler: a route carries an
+`auth` policy (`anonymous` / `required` / `deny`), the server consults its
+authorization provider itself, and a denied request is answered with 401/403/503
+before this plugin's code runs. The `connection` service no longer exposes
+`requestRejection`, so every request — including a correctly authenticated one —
+threw inside the handler and WebServer's last-resort guard turned it into an
+empty **400 Bad Request**. The panel mounted, then showed "the build center data
+could not be read", and the log stream never opened.
+
+The fix is to declare the policy instead of re-implementing it:
+
+| | before | after |
+| --- | --- | --- |
+| Host dependency | `inject: ['webServer', 'connection']` | `inject: ['webServer']` |
+| HTTP route | handler called `requestRejection` | `auth: 'required'` on the route |
+| Upgrade route | handler wrote its own 401 and re-checked the path | `auth: 'required'`; WebServer dispatches by exact pathname |
+| Denied answer | the plugin's JSON `{ error: 'unauthenticated' }` | the server's plain-text `unauthorized` / `forbidden` |
+
+Keeping `connection` out of `inject` is deliberate: a composition with no
+authentication provider now keeps the panel *closed* (WebServer answers 503)
+rather than failing the plugin's load.
+
+Because the refusal body is the server's plain text, `client.js` maps a
+401/403 to a code instead of parsing JSON, and shows
+"your DSH session is no longer signed in" rather than `HTTP 401`.
+
+`tests/host.test.js` had been stubbing the removed method, which is why the
+regression shipped: its fake context now models WebServer's admission instead
+(function `admitted`), keeps **no** `connection` service, and asserts that both
+routes declare `auth: 'required'` — so reaching for the removed service fails
+at a test, not in a browser.
+
+Verified against a live Host (DSH 0.2.2-rc.5, second instance so the running GUI
+was untouched): `GET /_unity-ci/api/state` → 200 with the seeded snapshot, no
+cookie → 401, an unknown path under the prefix → 404 JSON instead of the SPA,
+the WebSocket log stream reaches "Live" and replays a finished build's full log,
+row → detail → log works, all four tabs render, a `POST /builds` →
+201 while the new row appears as *Fetching*, artifact download → 200
+(2.8 KB ZIP), `qr.svg` → `image/svg+xml`, the settings dialog opens, and the
+notification deep link `#unity-ci/build/<id>` selects the panel and its detail
+view.
+
 ## Notes and limits
 
-- **Rendered visuals were not screenshot-verified** in this session: the GUI is
-  fenced by DSH's browser authentication and no authenticated page was available
-  to automate. Verified instead: JavaScript syntax, the manifest and exports,
-  the live sidebar entry and main-panel registration (`sidebar.panellist` id
-  `unity-ci`, order 6; `main` key `unity-ci`), a full demo build from queue to
-  success in the state file the running Host wrote (artifact named, machine
-  released, cache marked warm), and a server-side render of every page, dialog
-  and form against that snapshot. The page itself (layout, contrast in both themes, log
-  panel behaviour) still needs a human look in the browser.
+- **Rendered visuals were checked by screenshot** in the 0.2.2 session described
+  above (dark theme, the builds list, a build's log panel and the settings
+  dialog); light-theme contrast and narrow widths still deserve a human look.
 - Webhook delivery is off by default in the app's settings switch; the bundle
   row only grants the deployment permission. Records and skip reasons are kept
   either way.

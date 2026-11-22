@@ -10,6 +10,11 @@ import { quiet } from './helpers.js'
 /**
  * A Cordis-shaped stub: the few services `apply` asks for, plus effect
  * collection so teardown can be asserted.
+ *
+ * It has no `connection` service on purpose. WebServer admits a route by its
+ * own `auth` policy and hands the handler a Peer, so a Host half that reaches
+ * for the removed `connection.requestRejection` must fail here — at a test —
+ * instead of answering 400 in a running GUI.
  */
 function stubContext(options = {}) {
   const disposers = []
@@ -29,9 +34,6 @@ function stubContext(options = {}) {
         return () => { upgrades.splice(upgrades.indexOf(route), 1) }
       },
     },
-    connection: {
-      requestRejection: request => (options.reject?.(request) ? 401 : undefined),
-    },
     effect(factory, label) {
       const dispose = factory()
       if (typeof dispose === 'function') disposers.push({ label, dispose })
@@ -47,6 +49,17 @@ function stubContext(options = {}) {
   }
 }
 
+/**
+ * WebServer's admission, spelled out: a route is reachable only when its
+ * `auth` policy admits this request. The default `required` policy denies
+ * whenever the authentication provider has no live Peer, which `options.deny`
+ * models; the handler is never called. WebServer owns the answer (401/403/503),
+ * so the plugin is expected to send nothing.
+ */
+function admitted(route, options) {
+  return (route.auth ?? 'required') === 'anonymous' || options.deny !== true
+}
+
 /** Boot the plugin against a temporary state dir and a real listener. */
 async function boot(options = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), 'unity-ci-host-'))
@@ -58,12 +71,20 @@ async function boot(options = {}) {
       res.writeHead(404).end()
       return
     }
+    if (!admitted(route, options)) {
+      res.writeHead(401, { 'cache-control': 'no-store' }).end('unauthorized')
+      return
+    }
     void route.handler(req, res)
   })
   server.on('upgrade', (req, socket, head) => {
     const upgrade = stub.upgrades.find(candidate => new URL(req.url ?? '/', 'http://x').pathname === candidate.path)
     if (upgrade === undefined) {
       socket.destroy()
+      return
+    }
+    if (!admitted(upgrade, options)) {
+      socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 12\r\n\r\nunauthorized')
       return
     }
     void upgrade.handler(req, socket, head)
@@ -119,14 +140,40 @@ test('the snapshot answers over the registered route', async () => {
   }
 })
 
-test('a fenced request is rejected before it reaches the API', async () => {
-  const host = await boot({ reject: () => true })
+test('both routes declare WebServer\'s required admission policy', async () => {
+  const host = await boot()
+  try {
+    assert.equal(host.stub.routes[0].auth, 'required')
+    assert.equal(host.stub.upgrades[0].auth, 'required')
+  } finally {
+    await host.close()
+  }
+})
+
+test('a request the server does not admit never reaches the API', async () => {
+  const host = await boot({ deny: true })
   try {
     const response = await fetch(`${host.origin}/_unity-ci/api/state`)
     assert.equal(response.status, 401)
-    assert.deepEqual(await response.json(), { error: 'unauthenticated' })
+    assert.equal(await response.text(), 'unauthorized')
     const other = await fetch(`${host.origin}/_unity-ci/anything`)
     assert.equal(other.status, 401)
+  } finally {
+    await host.close()
+  }
+})
+
+test('an unadmitted upgrade is closed before the log stream sees it', async () => {
+  const host = await boot({ deny: true })
+  try {
+    const socket = new WebSocket(`${host.origin.replace('http', 'ws')}/_unity-ci/ws`)
+    const outcome = await new Promise(resolve => {
+      socket.addEventListener('open', () => resolve('open'), { once: true })
+      socket.addEventListener('error', () => resolve('error'), { once: true })
+      socket.addEventListener('close', () => resolve('closed'), { once: true })
+      setTimeout(() => resolve('timeout'), 2_000)
+    })
+    assert.notEqual(outcome, 'open')
   } finally {
     await host.close()
   }

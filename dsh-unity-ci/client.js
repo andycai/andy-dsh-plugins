@@ -39,6 +39,7 @@ window.__ModuleLoader__.load({
       all: '全部',
       loading: '正在加载…',
       loadFailed: '无法读取构建中心的数据。',
+      authExpired: 'DSH 的登录状态已失效，请重新打开这个页面登录后再试。',
       renderFailed: '这个页面渲染失败，已拦截以免整页空白。',
       retry: '重试',
       cancel: '取消',
@@ -332,6 +333,7 @@ window.__ModuleLoader__.load({
       all: 'All',
       loading: 'Loading…',
       loadFailed: 'The build center data could not be read.',
+      authExpired: 'This DSH page is no longer signed in. Reload the page, sign in, and try again.',
       renderFailed: 'This page failed to render; the error was contained instead of blanking the panel.',
       retry: 'Retry',
       cancel: 'Cancel',
@@ -941,18 +943,52 @@ window.__ModuleLoader__.load({
       })
       const text = await response.text()
       let value = {}
+      let parsed = true
       try {
         value = text === '' ? {} : JSON.parse(text)
       } catch {
-        value = { error: 'invalid-response' }
+        // Not our JSON: the authentication fence answers before the plugin's
+        // handlers and writes plain text, so remember that this body is not an
+        // API error instead of inventing one.
+        parsed = false
       }
       if (!response.ok) {
-        const error = new Error(value.message ?? value.error ?? `HTTP ${String(response.status)}`)
-        error.code = value.error
+        const refused = response.status === 401 || response.status === 403
+        const code = parsed && typeof value.error === 'string'
+          ? value.error
+          : refused ? 'unauthenticated' : 'invalid-response'
+        const message = parsed
+          ? (value.message ?? value.error ?? `HTTP ${String(response.status)}`)
+          : refused ? '' : `HTTP ${String(response.status)}`
+        const error = new Error(message)
+        error.code = code
+        error.status = response.status
+        throw error
+      }
+      if (!parsed) {
+        const error = new Error(`HTTP ${String(response.status)}`)
+        error.code = 'invalid-response'
         error.status = response.status
         throw error
       }
       return value
+    }
+
+    /**
+     * Explain a failed read in the reader's language.
+     *
+     * A load failure is kept as `{ code, message }`: `message` is the server's
+     * own text when there is one, and `code` names a condition this page can
+     * phrase better than the server can — a session the authentication fence
+     * refused arrives as plain text with no message of its own.
+     * @param {Function} t - namespace-bound translate.
+     * @param {{ code?: string, message?: string } | null} failure - recorded failure.
+     * @returns {string} the detail to append after the "could not be read" line.
+     */
+    function failureText(t, failure) {
+      if (failure === null || failure === undefined) return ''
+      if (failure.code === 'unauthenticated') return t('authExpired')
+      return failure.message ?? ''
     }
 
     function wsUrl() {
@@ -1320,7 +1356,7 @@ window.__ModuleLoader__.load({
           setFailure(null)
         } catch (error) {
           if (!mountedRef.current) return
-          setFailure(error instanceof Error ? error.message : String(error))
+          setFailure({ code: error?.code, message: error instanceof Error ? error.message : String(error) })
         }
       }, [])
 
@@ -1454,7 +1490,7 @@ window.__ModuleLoader__.load({
           setLogs(current => mergeLines(current, value.logs ?? []))
           setFailure(null)
         } catch (error) {
-          setFailure(error instanceof Error ? error.message : String(error))
+          setFailure({ code: error?.code, message: error instanceof Error ? error.message : String(error) })
         }
       }, [buildId])
 
@@ -1506,6 +1542,7 @@ window.__ModuleLoader__.load({
       const fail = useCallback((error) => {
         const code = error?.code
         if (code === 'confirm-required') notify(t('prodConfirmBody'), 'warn')
+        else if (code === 'unauthenticated') notify(t('authExpired'), 'error')
         else if (code === 'admin-required') notify(t('adminOnly'), 'error')
         else if (code === 'profile-has-active-build') notify(t('profileHasActiveBuild'), 'error')
         else if (code === 'project-has-profiles') notify(t('projectHasProfiles'), 'error')
@@ -2159,7 +2196,7 @@ window.__ModuleLoader__.load({
         return h('div', { className: 'uci-content' },
           h(Button, { tone: 'ghost', onClick: onBack }, h(IconArrowLeft, { size: 15 }), t('back')),
           loadFailure !== null
-            ? h(Empty, null, `${t('loadFailed')} ${loadFailure}`)
+            ? h(Empty, null, `${t('loadFailed')} ${failureText(t, loadFailure)}`.trim())
             : h(Empty, null, t('loading')),
         )
       }
@@ -3282,7 +3319,7 @@ window.__ModuleLoader__.load({
         content = h('div', { className: 'uci-content' },
           ci.failure !== null
             ? h('div', { className: 'uci-stack' },
-              h(Empty, null, `${t('loadFailed')} ${ci.failure}`),
+              h(Empty, null, `${t('loadFailed')} ${failureText(t, ci.failure)}`.trim()),
               h('div', { className: 'uci-row', style: { justifyContent: 'center' } }, h(Button, { onClick: () => { void ci.load() } }, t('retry'))),
             )
             : h(Empty, null, t('loading')),

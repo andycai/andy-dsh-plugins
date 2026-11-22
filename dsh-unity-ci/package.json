@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-unity-ci",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "A lightweight Unity build center for DSH: one-click builds, live logs, QR package delivery, schedules and build machines.",
   "type": "module",

@@ -5,10 +5,13 @@
  * scheduler, the artifact store, notifications, and the WebSocket log stream.
  * The browser half (client.js) only reads `/state` and calls this API.
  *
- * The whole surface is fenced by DSH's browser authentication through
- * `ctx.connection.requestRejection`, exactly as the build center's own
- * management API should be: an internal tool, reachable by anyone using this
- * DSH, not by an unauthenticated network peer.
+ * The whole surface is fenced by DSH's browser authentication: both routes
+ * register with WebServer's `required` admission policy, so the server asks its
+ * own authentication provider for a live browser Peer and answers 401/503
+ * before this plugin's handlers run. That is exactly what the build center's
+ * management API should be — an internal tool, reachable by anyone using this
+ * DSH, not by an unauthenticated network peer — and it keeps this plugin's code
+ * out of the authentication path.
  */
 
 import { Store } from './lib/store.js'
@@ -19,8 +22,15 @@ import { Scheduler } from './lib/scheduler.js'
 import { createApi } from './lib/api.js'
 import { attachLogStream } from './lib/stream.js'
 
-/** Services the build center needs: HTTP routes and browser authentication. */
-export const inject = ['webServer', 'connection']
+/**
+ * Services the build center needs: HTTP routes.
+ *
+ * Authentication is deliberately not a dependency: WebServer admits a route by
+ * its own `auth` policy and supplies the Peer, so a composition whose
+ * authentication provider is missing denies the route (503) instead of failing
+ * this plugin's load.
+ */
+export const inject = ['webServer']
 
 /** Stable Cordis plugin name. */
 export const name = 'unity-ci'
@@ -76,18 +86,13 @@ export async function apply(ctx, config) {
     origin: () => ctx.webServer.getOrigin(),
   })
 
-  /** Reject a request that DSH's browser authentication would not accept. */
-  const reject = req => ctx.connection.requestRejection(req)
-
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
     path: '/_unity-ci',
+    // Stated rather than inherited from WebServer's default: this prefix reads
+    // and mutates the fleet's state, so anonymous admission would be a bug.
+    auth: 'required',
     handler: async (req, res) => {
-      const rejection = reject(req)
-      if (rejection !== undefined) {
-        sendJson(res, rejection, { error: rejection === 401 ? 'unauthenticated' : 'forbidden' })
-        return
-      }
       const url = new URL(req.url ?? '/', 'http://unity-ci.invalid')
       if (url.pathname === API_PREFIX || url.pathname.startsWith(`${API_PREFIX}/`)) {
         const action = url.pathname.slice(API_PREFIX.length) || '/'
@@ -98,19 +103,13 @@ export async function apply(ctx, config) {
     },
   }), 'unity-ci: api')
 
+  // WebServer dispatches an upgrade to the route whose pathname matches
+  // exactly, and admits it under the same `required` policy before the handler
+  // sees the socket — a denied upgrade gets its 401/503 answer from the server.
   ctx.effect(() => ctx.webServer.registerUpgrade({
     path: WS_PATH,
+    auth: 'required',
     handler: (req, socket, head) => {
-      const rejection = reject(req)
-      if (rejection !== undefined) {
-        socket.write(`HTTP/1.1 ${String(rejection)} Unauthorized\r\nConnection: close\r\n\r\n`)
-        socket.destroy()
-        return
-      }
-      if (new URL(req.url ?? '/', 'http://unity-ci.invalid').pathname !== WS_PATH) {
-        socket.destroy()
-        return
-      }
       hub.handleUpgrade(req, socket, head)
     },
   }), 'unity-ci: log stream')
