@@ -176,6 +176,56 @@ because an earlier version broke it.
 `customFrame: true` is the older boolean for the same idea, and still means
 `frame: 'body'`.
 
+## The space contract
+
+`frame` is not decoration: it is a promise about how many pixels the frame will
+spend on itself. Getting it wrong is what a workbench looks like when it is
+"almost working" — two headers, two navigations, a horizontal scrollbar.
+
+| `frame` | Frame draws | Give it to | Cost of getting it wrong |
+| --- | --- | --- | --- |
+| `'card'` | title header, a card, the conversation list | a panel that is one section of a page | a whole app squeezed into a card: cramped, scrolled, doubled chrome |
+| `'body'` | its header only | a panel with its own layout that wants the height | the panel's own title competes with the frame's — say which is which |
+| `'none'` | nothing, not even the rail | a panel that is a whole application | no route to the market or the installed list |
+
+Two rules hold in every frame, and each has tests:
+
+1. **The view select outranks the panel.** Market, Installed and Make a
+   workbench are reachable while *any* workbench is in front. An earlier version
+   returned the full-frame panel before it looked at the view, so the rail
+   highlighted and the body ignored it.
+2. **Navigation is never removed without a way back.** A `'none'` panel takes the
+   rail, and gets one floating control that brings it back. It is the only route
+   to the market, and the frame will not give up the page without keeping some
+   way in.
+
+`customFrame: true` is the deprecated boolean for `frame: 'body'`.
+
+## Porting a Desktop panel: what it actually costs
+
+A DSH Desktop workbench is a complete application. Dropping one into this frame
+works — `frame: 'none'` exists for exactly that — but it is worth knowing what
+you are buying before you do it. This is what the withdrawn renovation port
+taught:
+
+- **Double chrome.** The page brings its own sidebar, header and light theme; the
+  frame brings a rail and a header in the Host's dark theme. `frame: 'none'`
+  removes the second set, and only then does the page look like a product.
+- **A width it was designed for.** Such a page lays out for ~1400px. In a
+  ~1300px slot it scrolls sideways, which reads as broken rather than as
+  "resize the window".
+- **A parse cost per mount.** `srcDoc` means the browser re-parses the whole
+  document every time the slot remounts — 426 KB in the port's case, with its
+  inline script rebuilding five screens on the main thread. Retained views (see
+  *Cost of a mount*) hide that cost; they do not remove it on first open.
+- **A data model of its own.** The port kept its state in `localStorage` under
+  its own keys. That is legitimate, but it means the frame's note, ownership and
+  workspace features do not reach inside it, and its export is the only backup.
+
+None of that is a reason not to port. It is a reason to port with
+`frame: 'none'`, to check the width first, and not to treat a ported page as the
+example of what a workbench should be.
+
 ## Workbenches
 
 There is no example workbench in this repository. The **template** is the
@@ -309,9 +359,13 @@ node tests/mount.client.mjs --modules <node_modules with react, react-dom and js
 node tests/cordis.host.mjs --cordis <path to @deepseek-ai/cordis>
 ```
 
-The second renders every surface — page states (including a full-frame
-workbench), the market, installed and authoring views, docked tab, row mark —
-with the real React, and checks the panel input contract. Both browser harnesses
+The second renders every surface with the real React — page states, the market,
+installed and authoring views, the three frames, the docked tab and the row
+mark — and then runs a **matrix**: every page state crossed with every view.
+That matrix is the coverage this frame needed and did not have: each branch had
+been tested alone, so "a full-frame workbench is active and the user clicks
+Market" was never asked, and the answer was a switch that did nothing. Reverting
+the fix makes ten of its assertions fail. Both browser harnesses
 enforce the plugin's declared `inject` list the way Cordis does, so a service
 read without a declaration fails there. The third mounts the page in jsdom and
 acts like a user: the removal dialog's focus and in-dialog failure, a cancelled

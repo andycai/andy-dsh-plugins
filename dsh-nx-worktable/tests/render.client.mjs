@@ -472,6 +472,95 @@ check('page (provider unregistered)', h(byName('main').component, pageProps()), 
   ['还没有可用的工作台', true],
 ])
 
+/* ================================================================== */
+/* The matrix: every page state crossed with every view.               */
+/*                                                                    */
+/* This is the coverage whose absence let the page ship with a switch  */
+/* that highlighted and did nothing, and with a rail that vanished in  */
+/* the empty state. Each branch was tested alone; no test asked what   */
+/* happens when one branch is active and the user picks another view.  */
+/*                                                                    */
+/* It runs last on purpose: "no plugin registered" is the real state   */
+/* here, reached by disposing the demo providers rather than by        */
+/* editing `service.providers` — which hands out a copy, so the first  */
+/* version of this list silently tested the wrong thing.               */
+/* ================================================================== */
+
+/** The rail is present when its own navigation label is in the markup. */
+const RAIL = 'aria-label="切换工作台"'
+
+const PANE_STATES = [
+  {
+    name: 'no plugin registered',
+    setup: async () => {
+      served = stateWith({ added: [], active: null })
+      await service.load()
+      return { body: '还没有可用的工作台', rail: true, cleanup: () => {} }
+    },
+  },
+  {
+    name: 'nothing added',
+    setup: async () => {
+      const dispose = service.register({ id: 'spare.workbench', title: 'Spare WB' }, () => h('div', null, 'SPARE-PANEL'))
+      served = stateWith({ added: [], active: null })
+      await service.load()
+      return { body: '尚未添加工作台', rail: true, cleanup: dispose }
+    },
+  },
+  {
+    name: 'card frame',
+    setup: async () => {
+      const dispose = service.register({ id: 'card.workbench', title: 'Card WB' }, () => h('div', null, 'CARD-PANEL'))
+      served = stateWith({ added: ['card.workbench'], active: 'card.workbench' })
+      await service.load()
+      return { body: 'CARD-PANEL', rail: true, cleanup: dispose }
+    },
+  },
+  {
+    name: 'body frame',
+    setup: async () => {
+      const dispose = service.register({ id: 'body.workbench', title: 'Body WB', frame: 'body' }, () => h('div', null, 'BODY-PANEL'))
+      served = stateWith({ added: ['body.workbench'], active: 'body.workbench' })
+      await service.load()
+      return { body: 'BODY-PANEL', rail: true, cleanup: dispose }
+    },
+  },
+  {
+    name: 'none frame',
+    setup: async () => {
+      const dispose = service.register({ id: 'none.workbench', title: 'None WB', frame: 'none' }, () => h('div', null, 'NONE-PANEL'))
+      served = stateWith({ added: ['none.workbench'], active: 'none.workbench' })
+      await service.load()
+      // Deliberate: the panel owns the page, and the floating control that
+      // restores the rail is checked in the browser harness, where it can click.
+      return { body: 'NONE-PANEL', rail: false, cleanup: dispose }
+    },
+  },
+]
+
+for (const scenario of PANE_STATES) {
+  const { body, rail, cleanup } = await scenario.setup()
+
+  check(`matrix ${scenario.name} x workbench`, h(byName('main').component, { ...pageProps(), initialPane: 'workbench' }), [
+    [body, true],
+    [RAIL, rail],
+  ])
+
+  // Every other view wins over the state's own body. This is the assertion that
+  // would have failed before the first commit of this series.
+  for (const [pane, marker] of [['market', '工作台目录'], ['installed', '已安装的工作台'], ['author', '新建工作台包']]) {
+    check(`matrix ${scenario.name} x ${pane}`, h(byName('main').component, { ...pageProps(), initialPane: pane }), [
+      [marker, true],
+      [body, false],
+      // Leaving the workbench view always brings the rail back, so a `none`
+      // panel is never a one-way door.
+      [RAIL, true],
+    ])
+  }
+
+  cleanup()
+}
+
 /* ------------------------------------------------------------------ */
 /* Cleanup and report.                                                 */
 /* ------------------------------------------------------------------ */
