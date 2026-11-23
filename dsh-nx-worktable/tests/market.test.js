@@ -164,9 +164,12 @@ function makeMarket(overrides = {}) {
   const catalog = overrides.catalog ?? validateCatalog(catalogDocument())
   const baseDir = overrides.baseDir ?? here
   const fake = overrides.fake ?? fakeManager()
+  const extraSources = overrides.sources ?? []
   const market = createMarket({
-    catalog: () => catalog,
-    baseDir,
+    sources: () => [
+      ...(catalog === null ? [] : [{ catalog, baseDir }]),
+      ...extraSources,
+    ],
     manager: () => ('manager' in overrides ? overrides.manager : fake.manager),
     bundles: overrides.bundles ?? (async () => ({ available: true, bundles: [] })),
     locale: () => overrides.locale ?? 'zh',
@@ -268,12 +271,47 @@ test('a manager without removeBundle says so', async () => {
 
 test('an unread catalog refuses every operation instead of guessing', async () => {
   const market = createMarket({
-    catalog: () => undefined,
-    baseDir: here,
+    sources: () => [],
     manager: () => ({ installBundle: async () => ({}), removeBundle: async () => ({}) }),
     bundles: async () => ({ available: true, bundles: [] }),
     locale: () => 'en',
   })
   await assert.rejects(market.list(), error => error instanceof CatalogError)
   await assert.rejects(market.install('demo.workbench'), error => error instanceof CatalogError)
+})
+
+test('a second source contributes entries and its own base directory', async () => {
+  const remote = validateCatalog(catalogDocument({
+    title: { en: 'Remote', zh: '远程' },
+    plugins: [{
+      name: 'remote.workbench',
+      title: { en: 'Remote WB', zh: '远程工作台' },
+      description: { en: 'd', zh: '说' },
+      version: '2.0.0',
+      source: { type: 'registry' },
+    }],
+  }))
+  const { market, fake } = makeMarket({
+    sources: [{ catalog: remote, baseDir: '/elsewhere', origin: 'https://example.test/index.json' }],
+  })
+  const listing = await market.list()
+  assert.deepEqual(listing.entries.map(entry => entry.name), ['demo.workbench', 'remote.workbench'])
+  assert.equal(listing.entries[1].origin, 'https://example.test/index.json')
+  assert.equal(listing.entries[0].origin, undefined)
+  assert.equal(listing.sources.length, 2)
+  assert.equal(listing.sources[1].url, 'https://example.test/index.json')
+
+  await market.install('remote.workbench')
+  assert.equal(fake.calls.install[0].spec, 'remote.workbench')
+  assert.deepEqual(fake.calls.install[0].options.expected, { name: 'remote.workbench', version: '2.0.0' })
+})
+
+test('a source that failed is reported beside the ones that loaded', async () => {
+  const { market } = makeMarket({
+    sources: [{ catalog: undefined, baseDir: here, origin: 'https://down.test/index.json', error: 'timeout' }],
+  })
+  const listing = await market.list()
+  assert.deepEqual(listing.entries.map(entry => entry.name), ['demo.workbench'])
+  assert.equal(listing.sources[1].error, 'timeout')
+  assert.equal(listing.sources[1].entries, 0)
 })

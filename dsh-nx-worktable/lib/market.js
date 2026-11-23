@@ -44,6 +44,8 @@ function annotate(entry, facts) {
     license: entry.license,
     webNative: entry.webNative,
     source: entry.source.type,
+    // Which catalog this came from: the shipped one, or a configured URL.
+    origin: facts.origin,
     installable: error === undefined && (facts.available || entry.source.type === 'local'),
     ...(error === undefined ? {} : { error }),
     installedVersion: installed?.version,
@@ -60,22 +62,36 @@ function approvedBuilds(value) {
 }
 
 /**
- * Build the market's operations over one catalog and one plugin manager.
+ * Build the market's operations over its catalogs and one plugin manager.
+ *
+ * `sources()` returns the shipped catalog first and any configured remote ones
+ * after it; each carries the directory its local paths resolve against and,
+ * for a remote source, the URL it came from. Everything is resolved per call so
+ * a manager or a catalog appearing later is picked up.
+ *
  * @param {{
- *   catalog: () => object | undefined,
- *   baseDir: string,
+ *   sources: () => Array<{ catalog: object, baseDir: string, origin?: string, error?: string }>,
  *   manager: () => { installBundle: Function, removeBundle: Function } | undefined,
  *   bundles: () => Promise<{ available: boolean, bundles: object[] }>,
  *   locale: () => string,
- * }} deps - resolved per call, so a manager appearing later is picked up.
+ * }} deps - the market's dependencies.
  * @returns {{ list: Function, install: Function, remove: Function }} the market.
  */
 export function createMarket(deps) {
-  /** The catalog, or a refusal that explains itself. */
-  function requireCatalog() {
-    const catalog = deps.catalog()
-    if (catalog === undefined) throw new CatalogError('the catalog has not been read')
-    return catalog
+  /** The readable catalogs, in order. */
+  function requireSources() {
+    const sources = deps.sources().filter(source => source.catalog !== undefined)
+    if (sources.length === 0) throw new CatalogError('no catalog has been read')
+    return sources
+  }
+
+  /** Find one entry across every source. */
+  function findEntry(name) {
+    for (const source of deps.sources()) {
+      const entry = source.catalog?.plugins.find(candidate => candidate.name === name)
+      if (entry !== undefined) return { entry, source }
+    }
+    return undefined
   }
 
   /** The plugin manager, or a refusal. */
@@ -93,21 +109,38 @@ export function createMarket(deps) {
      * @returns {Promise<object>} the listing.
      */
     async list() {
-      const catalog = requireCatalog()
+      const sources = deps.sources()
+      const primary = sources[0]
+      if (primary?.catalog === undefined) throw new CatalogError('the catalog has not been read')
       const facts = await deps.bundles()
       const locale = deps.locale()
+      const entries = []
+      for (const source of sources) {
+        if (source.catalog === undefined) continue
+        for (const entry of source.catalog.plugins) {
+          entries.push(annotate(entry, {
+            baseDir: source.baseDir,
+            bundles: facts.bundles,
+            available: facts.available,
+            locale,
+            origin: source.origin,
+          }))
+        }
+      }
       return {
-        title: localized(catalog.title, locale),
-        description: localized(catalog.description, locale),
+        title: localized(primary.catalog.title, locale),
+        description: localized(primary.catalog.description, locale),
         manager: deps.manager() !== undefined,
         bundlesAvailable: facts.available,
         ...(facts.error === undefined ? {} : { bundlesError: facts.error }),
-        entries: catalog.plugins.map(entry => annotate(entry, {
-          baseDir: deps.baseDir,
-          bundles: facts.bundles,
-          available: facts.available,
-          locale,
+        // A configured source that could not be read is named, so a user is not
+        // left wondering why an expected entry is missing.
+        sources: sources.map(source => ({
+          url: source.origin ?? null,
+          entries: source.catalog?.plugins.length ?? 0,
+          ...(source.error === undefined ? {} : { error: source.error }),
         })),
+        entries,
       }
     },
 
@@ -118,13 +151,16 @@ export function createMarket(deps) {
      * @returns {Promise<object>} the manager's change result plus the entry name.
      */
     async install(name, options = {}) {
-      const catalog = requireCatalog()
-      const entry = catalog.plugins.find(candidate => candidate.name === name)
-      if (entry === undefined) {
+      // "No catalog was read" and "the catalog does not list this" are different
+      // answers, and a user needs the first one to know what to fix.
+      requireSources()
+      const found = findEntry(name)
+      if (found === undefined) {
         throw Object.assign(new Error(`${name} is not in the catalog`), { code: 'not-in-catalog', status: 404 })
       }
+      const { entry, source } = found
       const manager = requireManager()
-      const spec = installSpec(entry, { baseDir: deps.baseDir })
+      const spec = installSpec(entry, { baseDir: source.baseDir })
       if (entry.source.type === 'local' && !existsSync(spec)) {
         throw Object.assign(new Error(`the package directory is missing: ${spec}`), { code: 'missing-package', status: 409 })
       }
@@ -148,10 +184,10 @@ export function createMarket(deps) {
      * @returns {Promise<object>} the manager's change result.
      */
     async remove(name) {
-      const catalog = requireCatalog()
-      // Removal is allowed for anything the catalog lists, so a workbench that
-      // was installed before the catalog changed can still be taken out.
-      if (!catalog.plugins.some(entry => entry.name === name)) {
+      requireSources()
+      // Removal is allowed for anything a catalog lists, so a workbench that was
+      // installed before the catalog changed can still be taken out.
+      if (findEntry(name) === undefined) {
         throw Object.assign(new Error(`${name} is not in the catalog`), { code: 'not-in-catalog', status: 404 })
       }
       const manager = requireManager()

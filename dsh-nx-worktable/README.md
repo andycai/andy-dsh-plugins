@@ -60,6 +60,33 @@ Installed reads the profile through `pluginManager.listBundles()`, so a package
 that is present but whose layer failed to load is distinguishable from one that
 never arrived.
 
+### Remote catalogs
+
+A row may add catalogs beside the shipped one:
+
+```yaml
+- insert:
+    - id: nx-worktable
+      name: dsh-nx-worktable
+      config:
+        indexes:
+          - 'https://example.com/workbench-index.json'
+```
+
+A source is a convenience, not a second trust model. It uses the same format and
+the same validation, and three rules keep it from widening what the market can
+do:
+
+- **https only.** A catalog decides what gets installed, so it must not be
+  modifiable in transit; a `http://` source is refused before it is fetched.
+- **Registry entries only.** A remote catalog may not name a path on this
+  machine, so a hostile or mistaken index cannot turn "install from the market"
+  into "install whatever lives at /some/path".
+- **A failed read keeps the last good catalog.** A flaky network reports its
+  reason beside the entries it did contribute instead of emptying the market.
+
+Reads happen in the background and never delay the frame.
+
 ## When a workbench does not appear
 
 A plugin that fails in its own `apply` leaves no trace in the Host's plugin
@@ -195,7 +222,7 @@ per-workbench state is validated against the previous document.
 ## Verify
 
 ```sh
-npm test                          # host entry, catalog, market, store, HTTP API, client, end-to-end (73 tests)
+npm test                          # host entry, catalog, market, store, HTTP API, client, end-to-end (85 tests)
 node tests/render.client.mjs --react <node_modules with react + react-dom>
 node tests/mount.client.mjs --modules <node_modules with react, react-dom and jsdom>
 ```

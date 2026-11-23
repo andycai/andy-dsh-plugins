@@ -18,9 +18,23 @@ import { createApi } from './lib/api.js'
 import { createBundleReader } from './lib/bundles.js'
 import { readCatalog } from './lib/catalog.js'
 import { createMarket } from './lib/market.js'
+import { readRemoteCatalogs, readSources } from './lib/remote.js'
 
 /** Stable Cordis plugin name. */
 export const name = 'nx-worktable'
+
+/*
+ * Row configuration, read from the bundle row without a schema:
+ *
+ *   dataDir   moves the state file
+ *   indexes   adds remote catalogs beside the one this bundle ships
+ *
+ * A schema would mean importing `@deepseek-ai/schemastery`, which is not
+ * resolvable from a linked bundle in a profile, and a bundle that cannot
+ * resolve its imports does not load at all. The values are therefore read
+ * defensively here: an unexpected type is ignored rather than fatal, and remote
+ * sources are filtered and validated before use.
+ */
 
 /** Services the Host half needs: HTTP routes. */
 export const inject = ['webServer']
@@ -60,6 +74,24 @@ export async function apply(ctx, config) {
     logger.warn(`nx-worktable: ${error instanceof Error ? error.message : String(error)}`)
   }
 
+  // Remote sources are read in the background: a slow or unreachable index must
+  // not delay the frame, and its entries appear when it answers.
+  const remotes = []
+  for (const url of readSources(config?.indexes)) {
+    const reader = { url, catalog: undefined, baseDir: here, origin: url, error: undefined }
+    remotes.push(reader)
+    void readRemoteCatalogs([url], { onWarning: message => logger.warn(message) }).then(([result]) => {
+      reader.catalog = result.catalog
+      reader.error = result.error
+    })
+  }
+
+  /** Every readable catalog: the shipped one first, then configured sources. */
+  const sources = () => [
+    { catalog, baseDir: here },
+    ...remotes.filter(remote => remote.catalog !== undefined),
+  ]
+
   const api = createApi({
     store,
     logger,
@@ -67,8 +99,7 @@ export async function apply(ctx, config) {
     // away without rebuilding the route.
     bundles: () => createBundleReader(manager)(),
     market: createMarket({
-      catalog: () => catalog,
-      baseDir: here,
+      sources,
       manager: () => manager,
       bundles: () => createBundleReader(manager)(),
       locale: () => LOCALE,
