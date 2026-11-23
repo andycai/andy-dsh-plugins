@@ -248,7 +248,10 @@ await act(async () => {
         return {
           openSession(id) { opened.push(id) },
           connectWorkspace: async () => 'sess-new-1',
-          pickDirectory: async () => (pickResult === 'cancel' ? null : (pickResult === 'dir' ? '/tmp/chosen-dir' : '/tmp/picked')),
+          pickDirectory: async () => {
+            if (pickResult === 'fail') throw new Error('picker unavailable')
+            return pickResult === 'cancel' ? null : (pickResult === 'dir' ? '/tmp/chosen-dir' : '/tmp/picked')
+          },
         }
       }
       if (name === 'workspaces') return { create: async input => ({ workspaceId: 'ws-2', path: input.path }) }
@@ -471,6 +474,15 @@ const titleInputs = [...win.document.querySelectorAll('input')].filter(input => 
 await setInput(titleInputs[0], 'My workbench')
 
 // Generating needs a chosen directory: the picker is the only way to get one.
+// A failing picker and a cancelled one must not look the same.
+pickResult = 'fail'
+await click(buttonByText('选择保存位置…'))
+expect('a failed picker is reported honestly', text().includes('picker unavailable'), text().slice(0, 300))
+
+pickResult = 'cancel'
+await click(buttonByText('选择保存位置…'))
+expect('cancelling says nothing was created', text().includes('未选择位置'), text().slice(0, 300))
+
 pickResult = 'dir'
 await click(buttonByText('选择保存位置…'))
 expect('the chosen directory is shown', text().includes('/tmp/chosen-dir'), text().slice(0, 400))

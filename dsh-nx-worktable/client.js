@@ -1351,7 +1351,16 @@ window.__ModuleLoader__.load({
       const pick = useCallback(async () => {
         setFailure(null)
         setNoticeLocal(null)
-        const picked = await nav.pickDirectory()
+        let picked
+        try {
+          picked = await nav.pickDirectory()
+        } catch (error) {
+          // A picker that failed is not a cancellation, and its own message
+          // says more than any generic line: "picker unavailable" is something
+          // the user can act on, "the request failed" is not.
+          setFailure(error instanceof Error && error.message.trim() !== '' ? error.message : errorText(t, error))
+          return
+        }
         if (picked === null || picked === undefined) {
           setNoticeLocal(t('authorPickCancelled'))
           return
@@ -2023,7 +2032,14 @@ window.__ModuleLoader__.load({
               return false
             }
           },
-          /** The Host's own directory picker; null when this composition has none. */
+          /**
+           * The Host's own directory picker.
+           *
+           * Returns null when this composition has no picker, which the authoring
+           * view reports rather than guessing a path. The picker itself throws on
+           * failure, so the rejection is left to the caller to show — silently
+           * returning null would look like the user cancelled.
+           */
           async pickDirectory() {
             const ui = ctx.get('uiWorkspace')
             if (ui === undefined || typeof ui.pickDirectory !== 'function') return null
