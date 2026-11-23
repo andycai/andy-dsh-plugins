@@ -322,6 +322,35 @@ responder = () => ({ status: 200, body: { ok: true, state: served } })
 await act(async () => { await service.load() })
 expect('no workbench added shows the add list', text().includes('尚未添加工作台'), text().slice(0, 120))
 
+/* 6b. A throwing panel is isolated, explained, and recoverable. */
+const disposeCrash = service.register(
+  { id: 'crash.workbench', title: '崩溃工作台' },
+  () => { throw new Error('boom from the panel') },
+)
+served = stateWith({ added: ['crash.workbench'], active: 'crash.workbench' })
+await act(async () => { await service.load() })
+expect('a throwing panel does not blank the page', text().includes('崩溃工作台'), text().slice(0, 120))
+expect('the failure is explained in place', text().includes('没有渲染成功'), text().slice(0, 200))
+expect('the reason is shown', text().includes('boom from the panel'), 'reason missing')
+expect('a retry is offered', buttonByText('重试') !== undefined, 'no retry')
+expect('the crash is recorded as a diagnostic',
+  service.diagnostics.some(entry => entry.id === 'crash.workbench' && entry.stage === 'render'),
+  JSON.stringify(service.diagnostics))
+expect('the diagnostics banner appears', text().includes('个工作台有问题'), text().slice(0, 160))
+disposeCrash()
+served = stateWith({ added: [], active: null })
+await act(async () => { await service.load() })
+
+/* 6c. A refused registration is reported where the user can see it. */
+try {
+  service.register({ id: 'not a valid id', title: 'X' }, () => null)
+} catch {}
+await act(async () => { await new Promise(resolve => { setTimeout(resolve, 0) }) })
+expect('a registered refusal lands in the banner',
+  service.diagnostics.some(entry => entry.id === 'not a valid id' && entry.stage === 'register'),
+  JSON.stringify(service.diagnostics))
+service.clearDiagnostic('not a valid id')
+
 /* 7. Adding it back activates it. */
 served = stateWith({ added: [WS], active: WS })
 await click(buttonByText('添加'))

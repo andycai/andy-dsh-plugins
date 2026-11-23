@@ -30,6 +30,22 @@ Two rules are enforced by the Host, not by convention:
 - **Removing a workbench preserves what the user would lose.** Notes, hidden
   workspaces and conversation ownership stay, so adding it again restores them.
 
+## When a workbench does not appear
+
+A plugin that fails in its own `apply` leaves no trace in the Host's plugin
+list, so the frame explains failures itself:
+
+- a registration the service refuses is recorded with the workbench id, the
+  stage (`Registration`) and the reason, and still thrown to the plugin;
+- a panel that throws while rendering is caught by an error boundary, so the
+  rest of the frame keeps working, and the area shows the reason plus **Retry**;
+- the recorded failures appear in a banner with what the profile reports about
+  the package — installed version, or *installed but its layer failed to load*.
+
+That last line is the diagnosis that matters most here: a workbench built for
+DSH Desktop installs cleanly on the Web and registers nothing, and the banner
+is where the user learns which of the two happened.
+
 ## Two surfaces
 
 The Web GUI has no `desktop.workbench.frame`, so the plugin maps Desktop's two
@@ -149,7 +165,7 @@ per-workbench state is validated against the previous document.
 ## Verify
 
 ```sh
-npm test                          # host entry, store, HTTP API, client service, end-to-end (44 tests)
+npm test                          # host entry, store, HTTP API, client service, end-to-end (52 tests)
 node tests/render.client.mjs --react <node_modules with react + react-dom>
 node tests/mount.client.mjs --modules <node_modules with react, react-dom and jsdom>
 ```

@@ -95,6 +95,19 @@ window.__ModuleLoader__.load({
       errGeneric: '操作未完成，请重试。',
       sessionMark: '属于工作台',
       ownedBy: '属于工作台「{title}」',
+      panelFailed: '「{title}」没有渲染成功',
+      panelFailedBody: '业务面板抛出了错误，已隔离，框架的其他部分仍可用。修复插件后点重试，或先移除这个工作台。',
+      diagnosticsTitle: '{n} 个工作台有问题',
+      diagnosticsBody: '注册或渲染失败的工作台不会出现在侧栏切换里。把下面的原因交给开发助手即可定位。',
+      diagnosticsHide: '收起',
+      diagnosticsShow: '查看详情',
+      stageRegister: '注册',
+      stageRender: '渲染',
+      bundleInstalled: '已安装 v{version}',
+      bundleMissing: '包未安装',
+      bundleNotLoaded: '包已安装，但加载失败',
+      bundleUnknown: '无法读取安装信息',
+      refreshFacts: '刷新安装信息',
     }
 
     const en = {
@@ -144,6 +157,19 @@ window.__ModuleLoader__.load({
       errGeneric: 'That did not finish. Please try again.',
       sessionMark: 'In a workbench',
       ownedBy: 'In the workbench “{title}”',
+      panelFailed: '“{title}” did not render',
+      panelFailedBody: 'The business panel threw, so it was isolated; the rest of the frame still works. Fix the plugin and retry, or remove this workbench.',
+      diagnosticsTitle: '{n} workbench problem(s)',
+      diagnosticsBody: 'A workbench that failed to register or render is missing from the sidebar switcher. Hand the reasons below to your development assistant.',
+      diagnosticsHide: 'Hide',
+      diagnosticsShow: 'Show details',
+      stageRegister: 'Registration',
+      stageRender: 'Rendering',
+      bundleInstalled: 'Installed v{version}',
+      bundleMissing: 'Package not installed',
+      bundleNotLoaded: 'Package installed, but its layer failed to load',
+      bundleUnknown: 'Installation facts unavailable',
+      refreshFacts: 'Refresh installation facts',
     }
 
     /** Glyphs a descriptor may name by string; a provider may also pass a component. */
@@ -353,7 +379,12 @@ window.__ModuleLoader__.load({
       let failure = null
       let pending = false
       let inflight = null
+      let bundleFacts = { available: false, bundles: [] }
       const providers = []
+      // Registration refusals and render crashes, keyed by workbench. A plugin
+      // that fails in its own `apply` leaves no trace anywhere else, so this is
+      // the only place the page can learn about it.
+      const diagnostics = new Map()
       const listeners = new Set()
 
       const notify = () => {
@@ -419,6 +450,46 @@ window.__ModuleLoader__.load({
         get state() { return snapshot },
         get failure() { return failure },
         get pending() { return pending },
+        /** What the profile installed, last read; `available: false` without a plugin manager. */
+        get bundles() { return bundleFacts },
+        /** Every recorded workbench failure, most recent first. */
+        get diagnostics() { return [...diagnostics.values()].sort((left, right) => right.at - left.at) },
+        /** Record one stage failure for a workbench. */
+        recordDiagnostic(id, stage, reason) {
+          diagnostics.set(`${id}:${stage}`, {
+            id,
+            stage,
+            reason: typeof reason === 'string' && reason.trim() !== '' ? reason.trim() : 'unknown error',
+            at: Date.now(),
+          })
+          notify()
+        },
+        /** Forget one workbench's recorded failures, e.g. after a successful retry. */
+        clearDiagnostic(id) {
+          let removed = false
+          for (const key of [...diagnostics.keys()]) {
+            if (key.startsWith(`${id}:`)) {
+              diagnostics.delete(key)
+              removed = true
+            }
+          }
+          if (removed) notify()
+        },
+        /** Read the profile's installed bundles once. */
+        async loadBundles() {
+          try {
+            const value = await request('/bundles')
+            bundleFacts = { available: value.available === true, bundles: value.bundles ?? [], ...(value.error === undefined ? {} : { error: value.error }) }
+          } catch (error) {
+            bundleFacts = { available: false, bundles: [], error: error instanceof Error ? error.message : String(error) }
+          }
+          notify()
+          return bundleFacts
+        },
+        /** The installed package behind one workbench, when the profile reports it. */
+        bundleOf(id) {
+          return bundleFacts.bundles.find(entry => entry.name === id)
+        },
         subscribe(listener) {
           listeners.add(listener)
           return () => { listeners.delete(listener) }
@@ -440,10 +511,18 @@ window.__ModuleLoader__.load({
          * @returns {() => void} disposer.
          */
         register(descriptor, Panel) {
-          validateDescriptor(descriptor)
-          if (typeof Panel !== 'function') throw new TypeError('nx-worktable: a panel component is required')
-          if (providers.some(entry => entry.id === descriptor.id)) {
-            throw new Error(`nx-worktable: a workbench with id ${descriptor.id} is already registered`)
+          // A refusal is recorded before it is thrown: the plugin sees its own
+          // error, and the page can still explain what was rejected and why.
+          const attempted = typeof descriptor?.id === 'string' && descriptor.id !== '' ? descriptor.id : '(missing id)'
+          try {
+            validateDescriptor(descriptor)
+            if (typeof Panel !== 'function') throw new TypeError('nx-worktable: a panel component is required')
+            if (providers.some(entry => entry.id === descriptor.id)) {
+              throw new Error(`nx-worktable: a workbench with id ${descriptor.id} is already registered`)
+            }
+          } catch (error) {
+            service.recordDiagnostic(attempted, 'register', error instanceof Error ? error.message : String(error))
+            throw error
           }
           const entry = {
             id: descriptor.id,
@@ -645,6 +724,40 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Keeps one broken workbench panel from blanking the frame.
+     *
+     * A throwing panel would otherwise take down the whole slot entry, so the
+     * user sees an empty area with no explanation. The boundary reports the
+     * reason to the frame's diagnostics and offers a remount, which is what a
+     * fixed plugin needs.
+     */
+    class PanelBoundary extends React.Component {
+      constructor(props) {
+        super(props)
+        this.state = { error: null }
+        this.retry = this.retry.bind(this)
+      }
+
+      static getDerivedStateFromError(error) {
+        return { error }
+      }
+
+      componentDidCatch(error) {
+        this.props.onError(error)
+      }
+
+      retry() {
+        this.props.onRetry()
+        this.setState({ error: null })
+      }
+
+      render() {
+        if (this.state.error === null) return this.props.children
+        return this.props.fallback(this.state.error, this.retry)
+      }
+    }
+
+    /**
      * The business panel of one workbench. A provider's component receives the
      * same inputs on both surfaces, so it never needs to know where it runs.
      */
@@ -667,7 +780,20 @@ window.__ModuleLoader__.load({
         className: fill ? 'nxw-provider-body nxw-provider-body--fill' : 'nxw-provider-body',
         'data-workbench': entry.id,
       },
-        h(Panel, { workbench: entry, sessionId, actions, service, t }),
+        h(PanelBoundary, {
+          // Remounting on a workbench switch must not keep a stale error.
+          key: entry.id,
+          onError: error => service.recordDiagnostic(entry.id, 'render', error instanceof Error ? error.message : String(error)),
+          onRetry: () => service.clearDiagnostic(entry.id),
+          fallback: (error, retry) => h('div', { className: 'nxw-center' },
+            h('div', { className: 'nxw-center-card' },
+              h('p', { className: 'nxw-title' }, t('panelFailed', { title: entry.panelTitle })),
+              h('p', { className: 'nxw-error', role: 'alert' }, t('panelFailedBody')),
+              h('p', { className: 'nxw-muted nxw-small' }, error instanceof Error ? error.message : String(error)),
+              h('button', { type: 'button', className: 'nxw-btn', onClick: retry }, t('retry')),
+            ),
+          ),
+        }, h(Panel, { workbench: entry, sessionId, actions, service, t })),
       )
     }
 
@@ -712,6 +838,56 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * What went wrong with the workbenches that are not in the switcher.
+     *
+     * The frame can only show panels that registered, so a refused
+     * registration or a crashing panel would otherwise be invisible: the user
+     * installed something and nothing happened. The reasons are shown here,
+     * together with what the profile reports about the package, because "the
+     * package is installed and enabled but registers nothing" is usually the
+     * answer for a workbench built for DSH Desktop.
+     */
+    function DiagnosticBanner({ t, diagnostics, service, onRefresh, refreshing }) {
+      const [open, setOpen] = useState(false)
+      if (diagnostics.length === 0) return null
+      return h('section', { className: 'nxw-banner', 'data-tone': 'warn' },
+        h('div', { className: 'nxw-card-head' },
+          h('h2', { className: 'nxw-banner-title' }, t('diagnosticsTitle', { n: diagnostics.length })),
+          h('div', { className: 'nxw-actions' },
+            h('button', {
+              type: 'button', className: 'nxw-btn',
+              'aria-expanded': open ? 'true' : 'false',
+              onClick: () => setOpen(value => !value),
+            }, open ? t('diagnosticsHide') : t('diagnosticsShow')),
+            h('button', {
+              type: 'button', className: 'nxw-btn nxw-btn-ghost', disabled: refreshing,
+              onClick: () => onRefresh(),
+            }, t('refreshFacts')),
+          ),
+        ),
+        open ? h(React.Fragment, null,
+          h('p', { className: 'nxw-muted nxw-small' }, t('diagnosticsBody')),
+          h('div', { className: 'nxw-list' }, diagnostics.map(entry => {
+            const bundle = service.bundleOf(entry.id)
+            const facts = bundle === undefined
+              ? service.bundles.available ? t('bundleMissing') : t('bundleUnknown')
+              : bundle.error !== undefined
+                ? t('bundleNotLoaded')
+                : t('bundleInstalled', { version: bundle.version ?? '—' })
+            return h('div', { className: 'nxw-row', key: `${entry.id}:${entry.stage}` },
+              h('div', { className: 'nxw-row-main' },
+                h('span', { className: 'nxw-row-title' }, entry.id),
+                h('span', { className: 'nxw-row-meta' },
+                  `${entry.stage === 'register' ? t('stageRegister') : t('stageRender')} · ${facts}`),
+                h('span', { className: 'nxw-row-meta', style: { whiteSpace: 'normal' } }, entry.reason),
+              ),
+            )
+          })),
+        ) : null,
+      )
+    }
+
+    /**
      * The main-panel page: the business full page. It works with no
      * conversation, and offering the docked layout is an explicit action.
      */
@@ -729,6 +905,19 @@ window.__ModuleLoader__.load({
       const [showExtras, setShowExtras] = useState(false)
 
       useEffect(() => { void service.load().catch(() => {}) }, [service])
+      // Read what the profile installed whenever the registration set changes:
+      // that is when "installed but not registered" can first be said.
+      const providerIds = view.providers.map(entry => entry.id).join(',')
+      useEffect(() => {
+        void service.loadBundles()
+      }, [service, providerIds])
+
+      const diagnostics = service.diagnostics
+      const [refreshing, setRefreshing] = useState(false)
+      const refreshFacts = useCallback(() => {
+        setRefreshing(true)
+        void service.loadBundles().finally(() => { setRefreshing(false) })
+      }, [service])
 
       const state = view.state
       const added = view.added
@@ -886,6 +1075,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'nxw-frame-head', style: { padding: '16px clamp(14px, 3vw, 36px) 10px' } },
               alerts(),
               noticeLine(),
+              h(DiagnosticBanner, { t, diagnostics, service, onRefresh: refreshFacts, refreshing }),
               header(),
             ),
             showExtras ? h('div', { className: 'nxw-frame-extras' }, sessionsCard()) : null,
@@ -931,6 +1121,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'nxw-inner' },
               failure === null ? null : h('p', { className: 'nxw-error', role: 'alert' }, failure),
               notice === null ? null : h('p', { className: 'nxw-note', role: 'status' }, notice),
+              h(DiagnosticBanner, { t, diagnostics, service, onRefresh: refreshFacts, refreshing }),
               added.length === 0
                 ? h('section', { className: 'nxw-banner' },
                   h('h2', { className: 'nxw-banner-title' }, t('noneAddedTitle')),
@@ -1035,6 +1226,10 @@ window.__ModuleLoader__.load({
         ),
         h('div', { className: 'nxw-tabpane-scroll' },
           h('div', { className: 'nxw-inner', style: { padding: '14px 14px 28px' } },
+            h(DiagnosticBanner, {
+              t, diagnostics: service.diagnostics, service,
+              onRefresh: () => { void service.loadBundles() }, refreshing: false,
+            }),
             h(WorkbenchBody, { entry: active, service, sessionId, t, nav, fill: true }),
           ),
         ),

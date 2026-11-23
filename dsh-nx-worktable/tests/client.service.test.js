@@ -291,3 +291,83 @@ test('the locale dictionaries cover both languages with the same keys', async ()
     loaded.dispose()
   }
 })
+
+test('a refused registration is recorded with its reason and still thrown', async () => {
+  const loaded = await loadClient()
+  try {
+    const service = loaded.service
+    assert.equal(service.diagnostics.length, 0)
+
+    assert.throws(() => service.register({ id: 'bad id', title: 'X' }, samplePanel()), /descriptor\.id/u)
+    assert.deepEqual(service.diagnostics.map(entry => [entry.id, entry.stage]), [['bad id', 'register']])
+    assert.match(service.diagnostics[0].reason, /descriptor\.id/u)
+
+    assert.throws(() => service.register(null, samplePanel()), /descriptor is required/u)
+    assert.equal(service.diagnostics.length, 2, 'the attempt without an id is recorded too')
+
+    service.register({ id: 'ok.workbench', title: 'OK' }, samplePanel())
+    assert.throws(() => service.register({ id: 'ok.workbench', title: 'Again' }, samplePanel()), /already registered/u)
+    assert.ok(service.diagnostics.some(entry => entry.id === 'ok.workbench' && /already registered/u.test(entry.reason)))
+
+    service.clearDiagnostic('ok.workbench')
+    assert.ok(!service.diagnostics.some(entry => entry.id === 'ok.workbench'))
+    assert.equal(service.diagnostics.length, 2, 'other workbenches keep theirs')
+  } finally {
+    loaded.dispose()
+  }
+})
+
+test('a render failure can be recorded and cleared by id', async () => {
+  const loaded = await loadClient()
+  try {
+    const service = loaded.service
+    let notified = 0
+    service.subscribe(() => { notified += 1 })
+    service.recordDiagnostic('demo.workbench', 'render', 'panel threw')
+    assert.deepEqual(service.diagnostics.map(entry => entry.stage), ['render'])
+    assert.ok(notified >= 1)
+    service.clearDiagnostic('demo.workbench')
+    assert.deepEqual(service.diagnostics, [])
+  } finally {
+    loaded.dispose()
+  }
+})
+
+test('bundle facts are read once and reconciled by package name', async () => {
+  const loaded = await loadClient({
+    responses: [{
+      body: {
+        ok: true,
+        available: true,
+        bundles: [
+          { name: 'demo.workbench', version: '1.2.3', enabled: true, installed: true, availability: 'profile' },
+          { name: 'other', version: '0.1.0', enabled: false, installed: true, availability: 'profile', error: { code: 'x', message: 'y' } },
+        ],
+      },
+    }],
+  })
+  try {
+    const service = loaded.service
+    assert.equal(service.bundles.available, false, 'nothing read yet')
+    const facts = await service.loadBundles()
+    assert.equal(facts.available, true)
+    assert.equal(service.bundleOf('demo.workbench').version, '1.2.3')
+    assert.equal(service.bundleOf('other').error.message, 'y')
+    assert.equal(service.bundleOf('absent'), undefined)
+    assert.match(loaded.requests.at(-1).url, /_nx-worktable\/api\/bundles$/u)
+  } finally {
+    loaded.dispose()
+  }
+})
+
+test('an unreadable bundle list degrades to unavailable', async () => {
+  const loaded = await loadClient({ responses: [{ status: 500, body: null }] })
+  try {
+    const facts = await loaded.service.loadBundles()
+    assert.equal(facts.available, false)
+    assert.deepEqual(facts.bundles, [])
+    assert.equal(typeof facts.error, 'string')
+  } finally {
+    loaded.dispose()
+  }
+})

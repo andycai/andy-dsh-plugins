@@ -19,6 +19,7 @@ const SOURCE = readFileSync(path.join(here, '..', 'client.js'), 'utf8')
 export const ReactStub = {
   createElement: (type, props, ...children) => ({ type, props, children }),
   Fragment: 'Fragment',
+  Component: class { constructor(props) { this.props = props; this.state = {} } setState() {} render() { return null } },
   useState: value => [value, () => {}],
   useEffect: () => {},
   useMemo: factory => factory(),

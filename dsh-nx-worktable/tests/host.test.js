@@ -14,33 +14,41 @@ import test from 'node:test'
 import { apply, name, inject } from '../index.js'
 
 /** A Host context that records routes, logs and effect disposers. */
-function makeContext() {
+/**
+ * @param {{ services?: Record<string, unknown> }} [options] - optional Host services.
+ */
+function makeContext(options = {}) {
   const routes = []
   const logs = []
   const effects = []
-  return {
-    routes,
-    logs,
-    effects,
-    ctx: {
-      logger: {
-        info: message => logs.push(`info: ${message}`),
-        warn: message => logs.push(`warn: ${message}`),
-        error: message => logs.push(`error: ${message}`),
-      },
-      effect(factory) {
-        const dispose = factory()
-        effects.push(dispose)
-        return dispose
-      },
-      webServer: {
-        register(route) {
-          routes.push(route)
-          return () => {}
-        },
+  const services = options.services ?? {}
+  const ctx = {
+    logger: {
+      info: message => logs.push(`info: ${message}`),
+      warn: message => logs.push(`warn: ${message}`),
+      error: message => logs.push(`error: ${message}`),
+    },
+    effect(factory) {
+      const dispose = factory()
+      effects.push(dispose)
+      return dispose
+    },
+    // Mirrors Cordis: the callback runs only when every named service exists.
+    inject(names, callback) {
+      if (!names.every(name => services[name] !== undefined)) return () => {}
+      const scope = Object.create(ctx)
+      for (const name of names) Object.defineProperty(scope, name, { get: () => services[name] })
+      callback(scope)
+      return () => {}
+    },
+    webServer: {
+      register(route) {
+        routes.push(route)
+        return () => {}
       },
     },
   }
+  return { routes, logs, effects, ctx, services }
 }
 
 /** A response recorder with the members a Node handler touches. */
@@ -74,9 +82,9 @@ function makeRequest(method, url, body) {
 }
 
 /** Start the plugin against a temporary directory. */
-async function start() {
+async function start(services) {
   const dir = await mkdtemp(path.join(tmpdir(), 'nx-worktable-host-'))
-  const harness = makeContext()
+  const harness = makeContext({ services })
   await apply(harness.ctx, { dataDir: dir })
   return { dir, ...harness }
 }
@@ -146,4 +154,93 @@ test('shutdown closes the store, so the last change is on disk', async t => {
   const saved = JSON.parse(await readFile(path.join(started.dir, 'state.json'), 'utf8'))
   assert.deepEqual(saved.added, ['demo.workbench'])
   assert.deepEqual(saved.pinned, ['demo.workbench'])
+})
+
+test('without a plugin manager the page is told so, instead of failing', async t => {
+  const started = await start()
+  t.after(async () => {
+    for (const effect of started.effects.reverse()) await effect?.()
+    await rm(started.dir, { recursive: true, force: true })
+  })
+
+  const [route] = started.routes
+  const res = makeResponse()
+  await route.handler(makeRequest('GET', '/_nx-worktable/api/bundles'), res)
+  assert.equal(res.status, 200)
+  const body = JSON.parse(res.body)
+  assert.equal(body.ok, true)
+  assert.equal(body.available, false)
+  assert.deepEqual(body.bundles, [])
+})
+
+test('with a plugin manager it reports what the profile installed', async t => {
+  const listed = [
+    {
+      name: 'demo.workbench', version: '1.2.3', availability: 'profile', official: false,
+      enabled: true, installed: true, removable: true, update: 'registry', source: '@scope/demo',
+      error: { code: 'bundle-load-failed', message: 'patch entry not found' },
+      rows: [], overrides: [],
+    },
+    {
+      name: 'quiet.workbench', version: '0.1.0', availability: 'profile', official: false,
+      enabled: true, installed: true, removable: true, rows: [], overrides: [],
+    },
+  ]
+  const started = await start({ pluginManager: { listBundles: async () => listed } })
+  t.after(async () => {
+    for (const effect of started.effects.reverse()) await effect?.()
+    await rm(started.dir, { recursive: true, force: true })
+  })
+
+  const [route] = started.routes
+  const res = makeResponse()
+  await route.handler(makeRequest('GET', '/_nx-worktable/api/bundles'), res)
+  assert.equal(res.status, 200)
+  const body = JSON.parse(res.body)
+  assert.equal(body.available, true)
+  assert.equal(body.bundles.length, 2)
+  assert.deepEqual(body.bundles[0], {
+    name: 'demo.workbench',
+    version: '1.2.3',
+    availability: 'profile',
+    official: false,
+    enabled: true,
+    installed: true,
+    removable: true,
+    update: 'registry',
+    source: '@scope/demo',
+    error: { code: 'bundle-load-failed', message: 'patch entry not found' },
+  })
+  assert.equal(body.bundles[1].error, undefined)
+})
+
+test('a failing plugin manager is reported, not thrown', async t => {
+  const started = await start({
+    pluginManager: { listBundles: async () => { throw new Error('pnpm is missing') } },
+  })
+  t.after(async () => {
+    for (const effect of started.effects.reverse()) await effect?.()
+    await rm(started.dir, { recursive: true, force: true })
+  })
+
+  const [route] = started.routes
+  const res = makeResponse()
+  await route.handler(makeRequest('GET', '/_nx-worktable/api/bundles'), res)
+  assert.equal(res.status, 200)
+  const body = JSON.parse(res.body)
+  assert.equal(body.available, false)
+  assert.equal(body.error, 'pnpm is missing')
+})
+
+test('GET /bundles only answers GET', async t => {
+  const started = await start()
+  t.after(async () => {
+    for (const effect of started.effects.reverse()) await effect?.()
+    await rm(started.dir, { recursive: true, force: true })
+  })
+
+  const [route] = started.routes
+  const res = makeResponse()
+  await route.handler(makeRequest('POST', '/_nx-worktable/api/bundles', {}), res)
+  assert.equal(res.status, 405)
 })

@@ -13,6 +13,7 @@
 
 import { WorktableStore } from './lib/store.js'
 import { createApi } from './lib/api.js'
+import { createBundleReader } from './lib/bundles.js'
 
 /** Stable Cordis plugin name. */
 export const name = 'nx-worktable'
@@ -33,7 +34,20 @@ export async function apply(ctx, config) {
     dataDir: typeof config?.dataDir === 'string' ? config.dataDir : undefined,
     onError: message => logger.warn(message),
   })
-  const api = createApi({ store, logger })
+  // The plugin manager is optional: a profile-less composition has none, and the
+  // page then says the installation cannot be listed instead of failing.
+  let manager
+  ctx.inject(['pluginManager'], (scoped) => {
+    manager = scoped.pluginManager
+    scoped.effect(() => () => { manager = undefined }, 'nx-worktable: plugin manager presence')
+  })
+  const api = createApi({
+    store,
+    logger,
+    // Resolved per request so the reader follows the manager appearing or going
+    // away without rebuilding the route.
+    bundles: () => createBundleReader(manager)(),
+  })
 
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',

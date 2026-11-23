@@ -318,6 +318,23 @@ check('row mark (ordinary)', h(mark.component, { ...mark.options.inject(), sessi
   ['<svg', false],
 ])
 
+/* 7b. The diagnostics banner renders the reason and the package facts. */
+try {
+  service.register({ id: 'bad id', title: 'Broken' }, () => null)
+} catch {}
+served = stateWith({ added: [WS], active: WS })
+await service.load()
+await service.loadBundles()
+// The detail list is collapsed by default; a static render can only see the
+// count and the control that opens it. The expanded list is checked in the
+// jsdom harness, which can click.
+check('page (diagnostics banner)', h(byName('main').component, pageProps()), [
+  ['1 个工作台有问题', true],
+  ['查看详情', true],
+  ['bad id', false],
+])
+service.clearDiagnostic('bad id')
+
 /* 8. A provider that unregisters while added leaves an honest page. */
 disposeDemo()
 disposeOther()

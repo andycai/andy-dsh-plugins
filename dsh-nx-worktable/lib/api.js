@@ -79,7 +79,7 @@ function requiredString(body, field) {
  * @param {{ store: import('./store.js').WorktableStore, logger?: { warn: (message: string) => void, error?: (message: string) => void } }} options - dependencies.
  * @returns {{ handle: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<void> }} the API.
  */
-export function createApi({ store, logger }) {
+export function createApi({ store, logger, bundles }) {
   const ok = (res, state) => sendJson(res, 200, { ok: true, state })
 
   async function dispatch(req, res) {
@@ -103,6 +103,17 @@ export function createApi({ store, logger }) {
         boundSessions: Object.keys(state.sessionBindings).length,
         active: state.active,
       })
+      return
+    }
+
+    // GET /bundles — what the profile actually installed, so the page can tell
+    // "this package is here but its workbench never registered" from "not
+    // installed at all". Absent a plugin manager the answer says so instead of
+    // failing.
+    if (segments.length === 1 && segments[0] === 'bundles') {
+      if (method !== 'GET') throw methodNotAllowed('GET')
+      const facts = bundles === undefined ? { available: false, bundles: [] } : await bundles()
+      sendJson(res, 200, { ok: true, ...facts })
       return
     }
 
