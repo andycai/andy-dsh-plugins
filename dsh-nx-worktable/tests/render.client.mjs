@@ -312,6 +312,34 @@ check('page (customFrame)', h(byName('main').component, pageProps()), [
   ['class="nxw-card"', false],
   ['class="nxw-frame-extras"', false],
 ])
+/* 5c. The view switch outranks the panel's own layout in every state. */
+await service.loadCatalog()
+/*
+ * The page used to return the full-frame panel — or an empty-state card —
+ * before it looked at the view, so these three cases rendered the panel while
+ * the rail highlighted "市场". Each branch had been checked on its own; the
+ * combination was not. */
+check('page (customFrame + market view)', h(byName('main').component, {
+  ...pageProps(),
+  initialPane: 'market',
+}), [
+  ['工作台目录', true],
+  ['FULL-FRAME', false],
+  ['我的工作台', true],
+])
+
+served = stateWith({ added: [], active: null })
+await service.load()
+check('page (nothing added + market view)', h(byName('main').component, {
+  ...pageProps(),
+  initialPane: 'market',
+}), [
+  ['工作台目录', true],
+  // The empty state used to hide the rail entirely, which left the market and
+  // the authoring view with no way in.
+  ['我的工作台', true],
+])
+
 served = stateWith({ added: [WS], active: WS })
 await service.load()
 disposeFrame()

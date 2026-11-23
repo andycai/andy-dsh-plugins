@@ -541,6 +541,61 @@ await click(buttonByText('添加'))
 expect('adding a workbench shows its panel again', text().includes('DEMO:demo.workbench'), text().slice(0, 120))
 
 /* ------------------------------------------------------------------ */
+/* 8. The view switch works in every state the page can be in.         */
+/*                                                                     */
+/* These are the cases that were missing: each branch was tested on its */
+/* own, but never "branch A active, user clicks branch B's entry". The  */
+/* old page returned a full-frame panel (or an empty-state card) before */
+/* it ever looked at the view, so the rail highlighted and the body     */
+/* ignored it — a UI that reads as dead keys.                           */
+/* ------------------------------------------------------------------ */
+
+/** A full-frame workbench, the shape a ported Desktop panel has. */
+const disposeFrame = service.register(
+  { id: 'frame.workbench', title: '全屏工作台', panelTitle: '全屏面板', description: 'd', customFrame: true },
+  () => React.createElement('div', { className: 'frame-panel' }, 'FRAME-PANEL'),
+)
+
+/** Render the page fresh and report what the market view put on screen. */
+async function marketIn(patch, label) {
+  served = stateWith(patch)
+  await act(async () => { await service.load() })
+  // Reset the remembered view: each case starts from the workbench view.
+  await click(buttonByText('我的工作台'))
+  const clicked = buttonByText('市场')
+  expect(`${label}: the market entry is reachable`, clicked !== undefined, text().slice(0, 120))
+  if (clicked === undefined) return
+  await click(clicked)
+  expect(`${label}: clicking it renders the market`, text().includes('工作台目录'), text().slice(0, 160))
+  const rail = buttonByText('我的工作台')
+  expect(`${label}: the rail is still there`, rail !== undefined, text().slice(0, 120))
+}
+
+await marketIn({ added: ['frame.workbench'], active: 'frame.workbench' }, 'full-frame workbench active')
+await marketIn({ added: [], active: null }, 'nothing added')
+await marketIn({ added: [WS], active: WS }, 'ordinary workbench active')
+
+// Adding from the market goes back to the workbench view, so the user sees the
+// thing they just added instead of a list.
+served = stateWith({ added: [], active: null })
+await act(async () => { await service.load() })
+await click(buttonByText('市场'))
+servedCatalog = { ...servedCatalog, entries: [{ ...servedCatalog.entries[0], installed: true, installedVersion: '1.0.0', removable: true }] }
+await act(async () => { await service.loadCatalog() })
+served = stateWith({ added: [WS], active: WS })
+await click(buttonByText('添加到侧栏'))
+expect('adding from the market returns to the workbench view',
+  text().includes('DEMO:demo.workbench'), text().slice(0, 200))
+
+// The empty state must offer a way out: with no plugin registered, the market
+// and the authoring view are the only places a workbench can come from.
+disposeFrame()
+await act(async () => { await service.load() })
+await click(buttonByText('我的工作台'))
+served = stateWith({ added: [], active: null })
+await act(async () => { await service.load() })
+
+/* ------------------------------------------------------------------ */
 /* Dispose everything the plugin registered.                           */
 /* ------------------------------------------------------------------ */
 

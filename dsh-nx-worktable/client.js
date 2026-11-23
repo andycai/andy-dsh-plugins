@@ -1565,6 +1565,13 @@ window.__ModuleLoader__.load({
      * The main-panel page: the business full page. It works with no
      * conversation, and offering the docked layout is an explicit action.
      */
+    /**
+     * The view the page was last showing. Module scope on purpose: the page
+     * unmounts whenever the user opens a conversation, and coming back to the
+     * market should not mean walking back to the market.
+     */
+    let rememberedPane = 'workbench'
+
     function WorktablePage({ service, nav, t, initialPane, useSessions, useWorkspaces }) {
       const view = useWorktables(service)
       const sessionsList = useSessions(list => list)
@@ -1579,7 +1586,7 @@ window.__ModuleLoader__.load({
       const [showExtras, setShowExtras] = useState(false)
       // Which of the page's three views is in front. The rail switches it; the
       // docked seat always shows a workbench.
-      const [pane, setPane] = useState(initialPane ?? 'workbench')
+      const [pane, setPane] = useState(initialPane ?? rememberedPane)
       const [notices, setNotices] = useState([])
       const notify = useCallback((tone, text) => {
         setNotices(current => [{ id: `${String(Date.now())}-${Math.random()}`, tone, text }, ...current].slice(0, 3))
@@ -1633,39 +1640,79 @@ window.__ModuleLoader__.load({
           .sort((left, right) => (left.recent !== right.recent ? (left.recent ? -1 : 1) : (right.updatedAt ?? 0) - (left.updatedAt ?? 0)))
       }, [active, sessionsList, state])
 
-      if (state === null) {
-        return h('div', { className: 'nxw-center' },
-          h('div', { className: 'nxw-center-card' },
-            h('h1', { className: 'nxw-title' }, t('title')),
-            view.failure === null
-              ? h('p', { className: 'nxw-muted' }, t('loading'))
-              : h(React.Fragment, null,
-                h('p', { className: 'nxw-error' }, t('loadFailed')),
-                h('p', { className: 'nxw-muted nxw-small' }, view.failure),
-                h('button', { type: 'button', className: 'nxw-btn', onClick: () => { void service.load().catch(() => {}) } }, t('retry')),
-              ),
-          ),
-        )
-      }
+      /**
+       * Switch views and remember the choice: leaving the page for a
+       * conversation and coming back should land where the user was.
+       */
+      const choosePane = useCallback(next => {
+        rememberedPane = next
+        setPane(next)
+      }, [])
 
-      // A frame with no workbench plugin is a different state from "registered
-      // but not added", and the copy has to say which one this is.
-      if (view.providers.length === 0) {
-        return h('div', { className: 'nxw-root' },
-          h('style', null, STYLES),
-          h('div', { className: 'nxw-main' },
-            h('div', { className: 'nxw-center' },
-              h('div', { className: 'nxw-center-card' },
-                h('h1', { className: 'nxw-title' }, t('emptyTitle')),
-                h('p', { className: 'nxw-muted' }, t('emptyBody')),
-                h('p', { className: 'nxw-muted nxw-small' }, t('emptyHint')),
-              ),
+      /* ---- shared chrome -------------------------------------------------- */
+
+      const rail = () => h(Switcher, {
+        t,
+        added,
+        activeId: active?.id ?? null,
+        busy,
+        view: pane,
+        onView: choosePane,
+        onSelect: id => void run(() => service.activate(id)),
+        onPin: id => void run(() => service.setPinned(id, true)),
+        onUnpin: id => void run(() => service.setPinned(id, false)),
+        onRemove: () => setConfirmRemove(true),
+      })
+
+      const pageNotices = () => h(React.Fragment, null,
+        notices.map(note => h('p', {
+          key: note.id,
+          className: note.tone === 'error' ? 'nxw-error' : 'nxw-note',
+          role: note.tone === 'error' ? 'alert' : 'status',
+        }, note.text)),
+        failure === null ? null : h('p', { className: 'nxw-error', role: 'alert' }, failure),
+        notice === null ? null : h('p', { className: 'nxw-note', role: 'status' }, notice),
+        h(DiagnosticBanner, { t, diagnostics, service, onRefresh: refreshFacts, refreshing }),
+      )
+
+      const loading = () => h('div', { className: 'nxw-center' },
+        h('div', { className: 'nxw-center-card' },
+          h('h1', { className: 'nxw-title' }, t('title')),
+          view.failure === null
+            ? h('p', { className: 'nxw-muted' }, t('loading'))
+            : h(React.Fragment, null,
+              h('p', { className: 'nxw-error' }, t('loadFailed')),
+              h('p', { className: 'nxw-muted nxw-small' }, view.failure),
+              h('button', { type: 'button', className: 'nxw-btn', onClick: () => { void service.load().catch(() => {}) } }, t('retry')),
             ),
-          ),
-        )
-      }
+        ),
+      )
 
-      /** The frame's own conversation list. */
+      /* ---- the other views ------------------------------------------------ */
+
+      /** Market, Installed and Make a workbench. */
+      const otherPane = () => h('div', { className: 'nxw-scroll' },
+        h('div', { style: { padding: '12px clamp(14px, 3vw, 36px) 0', display: 'grid', gap: 8 } }, pageNotices()),
+        pane === 'market'
+          ? h(MarketView, {
+            t,
+            service,
+            addedIds: added.map(entry => entry.id),
+            // Adding from the market is an invitation to go and use it, so the
+            // page follows through instead of leaving the user on a list.
+            onAdd: id => void run(async () => {
+              await service.add(id)
+              choosePane('workbench')
+            }),
+            onNotice: notify,
+          })
+          : pane === 'installed'
+            ? h(InstalledView, { t, service })
+            : h(AuthorView, { t, service, nav, onNotice: notify }),
+      )
+
+      /* ---- the workbench view --------------------------------------------- */
+
       const sessionsCard = () => h('section', { className: 'nxw-card' },
         h('div', { className: 'nxw-card-head' },
           h('h2', { className: 'nxw-card-title' }, t('sessions')),
@@ -1734,155 +1781,93 @@ window.__ModuleLoader__.load({
         ),
       )
 
-      const alerts = () => (failure === null ? null : h('p', { className: 'nxw-error', role: 'alert' }, failure))
-      const noticeLine = () => (notice === null ? null : h('p', { className: 'nxw-note', role: 'status' }, notice))
-
-      // A full-frame workbench owns its body: the header stays, the panel fills
-      // everything below it, and nothing else competes for that space.
-      if (active !== undefined && active.customFrame === true) {
-        return h('div', { className: 'nxw-root' },
-          h('style', null, STYLES),
-          h(Switcher, {
-            t,
-            added,
-            activeId: active.id,
-            busy,
-            view: pane,
-            onView: setPane,
-            onSelect: id => void run(() => service.activate(id)),
-            onPin: id => void run(() => service.setPinned(id, true)),
-            onUnpin: id => void run(() => service.setPinned(id, false)),
-            onRemove: () => setConfirmRemove(true),
-          }),
-          h('div', { className: 'nxw-main' },
-            h('div', { className: 'nxw-frame-head', style: { padding: '16px clamp(14px, 3vw, 36px) 10px' } },
-              alerts(),
-              noticeLine(),
-              h(DiagnosticBanner, { t, diagnostics, service, onRefresh: refreshFacts, refreshing }),
-              header(),
-            ),
+      /** The business panel of the active workbench, with or without a frame. */
+      const activeBody = () => {
+        // A full-frame workbench hands the whole body to the business app: its
+        // own header and navigation are the design, and stacking ours on top
+        // gives the user two of everything.
+        if (active.customFrame === true) {
+          return h(React.Fragment, null,
+            h('div', { className: 'nxw-frame-head', style: { padding: '14px clamp(14px, 3vw, 36px) 8px' } }, pageNotices(), header()),
             showExtras ? h('div', { className: 'nxw-frame-extras' }, sessionsCard()) : null,
             h('div', { className: 'nxw-frame-body' },
               h(WorkbenchBody, { entry: active, service, sessionId: undefined, t, nav, fill: true }),
             ),
+          )
+        }
+        return h('div', { className: 'nxw-scroll' },
+          h('div', { className: 'nxw-inner' },
+            pageNotices(),
+            header(),
+            h('section', { className: 'nxw-card' },
+              h('div', { className: 'nxw-card-head' },
+                h('h2', { className: 'nxw-card-title' }, active.panelTitle),
+                active.requirements === '' ? null : h('span', { className: 'nxw-muted nxw-small' }, active.requirements),
+              ),
+              h(WorkbenchBody, { entry: active, service, sessionId: undefined, t, nav }),
+            ),
+            sessionsCard(),
           ),
-          confirmRemove
-            ? h(ConfirmDialog, {
-              t,
-              title: t('removeTitle', { title: active.panelTitle }),
-              body: t('removeBody'),
-              confirmLabel: t('remove'),
-              destructive: true,
-              busy,
-              failure,
-              onCancel: () => { setConfirmRemove(false); setFailure(null) },
-              onConfirm: () => void run(async () => {
-                await service.remove(active.id)
-                setConfirmRemove(false)
-              }),
-            })
-            : null,
         )
       }
 
-      // Market and Installed are the page's other two views. They share the
-      // rail, so switching never loses the workbench list.
-      if (pane !== 'workbench') {
-        return h('div', { className: 'nxw-root' },
-          h('style', null, STYLES),
-          h(Switcher, {
-            t,
-            added,
-            activeId: active?.id ?? null,
-            busy,
-            view: pane,
-            onView: setPane,
-            onSelect: id => void run(() => service.activate(id)),
-            onPin: id => void run(() => service.setPinned(id, true)),
-            onUnpin: id => void run(() => service.setPinned(id, false)),
-            onRemove: () => setConfirmRemove(true),
-          }),
-          h('div', { className: 'nxw-main' },
-            h('div', { className: 'nxw-scroll' },
-              notices.map(note => h('p', {
-                key: note.id,
-                className: note.tone === 'error' ? 'nxw-error' : 'nxw-note',
-                role: note.tone === 'error' ? 'alert' : 'status',
-                style: { margin: '16px clamp(14px, 3vw, 36px) 0' },
-              }, note.text)),
-              pane === 'market'
-                ? h(MarketView, {
-                  t,
-                  service,
-                  addedIds: added.map(entry => entry.id),
-                  onAdd: id => void run(() => service.add(id)),
-                  onNotice: notify,
-                })
-                : pane === 'installed'
-                  ? h(InstalledView, { t, service })
-                  : h(AuthorView, { t, service, nav, onNotice: notify }),
+      const workbenchPane = () => {
+        if (state === null) return loading()
+        // A frame with no workbench plugin at all is a different state from
+        // "registered but not added", and the copy has to say which one this is.
+        if (view.providers.length === 0) {
+          return h('div', { className: 'nxw-center' },
+            h('div', { className: 'nxw-center-card' },
+              h('h1', { className: 'nxw-title' }, t('emptyTitle')),
+              h('p', { className: 'nxw-muted' }, t('emptyBody')),
+              h('p', { className: 'nxw-muted nxw-small' }, t('emptyHint')),
+              h('div', { className: 'nxw-actions' },
+                h('button', { type: 'button', className: 'nxw-btn nxw-btn-primary', onClick: () => choosePane('market') }, t('viewMarket')),
+                h('button', { type: 'button', className: 'nxw-btn', onClick: () => choosePane('author') }, t('authorTitle')),
+              ),
+            ),
+          )
+        }
+        if (active !== undefined) return activeBody()
+        return h('div', { className: 'nxw-scroll' },
+          h('div', { className: 'nxw-inner' },
+            pageNotices(),
+            h('section', { className: 'nxw-banner' },
+              h('h2', { className: 'nxw-banner-title' }, added.length === 0 ? t('noneAddedTitle') : t('emptyTitle')),
+              added.length === 0
+                ? h('p', { className: 'nxw-muted' },
+                  t('noneAddedBody', { names: view.providers.map(entry => entry.title).join('、') }))
+                : h('p', { className: 'nxw-muted' }, t('emptyBody')),
+              h('div', { className: 'nxw-list' }, view.providers.map(entry => h('div', { className: 'nxw-row', key: entry.id },
+                h('span', { className: 'nxw-item-glyph' }, h(WorkbenchIcon, { icon: entry.icon, size: 17 })),
+                h('div', { className: 'nxw-row-main' },
+                  h('span', { className: 'nxw-row-title' }, entry.title),
+                  h('span', { className: 'nxw-row-meta' }, entry.description),
+                ),
+                h('button', {
+                  type: 'button', className: 'nxw-btn nxw-btn-primary', disabled: busy,
+                  onClick: () => void run(() => service.add(entry.id)),
+                }, t('add')),
+              ))),
             ),
           ),
         )
       }
 
+      /*
+       * The rail is part of the page in *every* state, and the view is decided
+       * only inside the body. Making the rail conditional — or returning a
+       * full-frame panel before the view branch — left the market, the installed
+       * list and the authoring guide permanently unreachable whenever a
+       * `customFrame` workbench was active, and unreachable at all in the empty
+       * and no-plugin states. The buttons still highlighted, so it read as a
+       * dead UI rather than a missing branch.
+       */
       return h('div', { className: 'nxw-root' },
         h('style', null, STYLES),
-        added.length === 0
-          ? null
-          : h(Switcher, {
-            t,
-            added,
-            activeId: active?.id ?? null,
-            busy,
-            view: pane,
-            onView: setPane,
-            onSelect: id => void run(() => service.activate(id)),
-            onPin: id => void run(() => service.setPinned(id, true)),
-            onUnpin: id => void run(() => service.setPinned(id, false)),
-            onRemove: () => setConfirmRemove(true),
-          }),
+        rail(),
         h('div', { className: 'nxw-main' },
-          h('div', { className: 'nxw-scroll' },
-            h('div', { className: 'nxw-inner' },
-              failure === null ? null : h('p', { className: 'nxw-error', role: 'alert' }, failure),
-              notice === null ? null : h('p', { className: 'nxw-note', role: 'status' }, notice),
-              h(DiagnosticBanner, { t, diagnostics, service, onRefresh: refreshFacts, refreshing }),
-              added.length === 0
-                ? h('section', { className: 'nxw-banner' },
-                  h('h2', { className: 'nxw-banner-title' }, t('noneAddedTitle')),
-                  h('p', { className: 'nxw-muted' },
-                    t('noneAddedBody', { names: view.providers.map(entry => entry.title).join('、') })),
-                  h('div', { className: 'nxw-list' }, view.providers.map(entry => h('div', { className: 'nxw-row', key: entry.id },
-                    h('span', { className: 'nxw-item-glyph' }, h(WorkbenchIcon, { icon: entry.icon, size: 17 })),
-                    h('div', { className: 'nxw-row-main' },
-                      h('span', { className: 'nxw-row-title' }, entry.title),
-                      h('span', { className: 'nxw-row-meta' }, entry.description),
-                    ),
-                    h('button', {
-                      type: 'button', className: 'nxw-btn nxw-btn-primary', disabled: busy,
-                      onClick: () => void run(() => service.add(entry.id)),
-                    }, t('add')),
-                  ))),
-                )
-                : active === undefined
-                  ? h('section', { className: 'nxw-banner' },
-                    h('h2', { className: 'nxw-banner-title' }, t('emptyTitle')),
-                    h('p', { className: 'nxw-muted' }, t('emptyBody')),
-                  )
-                  : h(React.Fragment, null,
-                    header(),
-                    h('section', { className: 'nxw-card' },
-                      h('div', { className: 'nxw-card-head' },
-                        h('h2', { className: 'nxw-card-title' }, active.panelTitle),
-                        active.requirements === '' ? null : h('span', { className: 'nxw-muted nxw-small' }, active.requirements),
-                      ),
-                      h(WorkbenchBody, { entry: active, service, sessionId: undefined, t, nav }),
-                    ),
-                    sessionsCard(),
-                  ),
-            ),
-          ),
+          pane === 'workbench' ? workbenchPane() : otherPane(),
         ),
         confirmRemove && active !== undefined
           ? h(ConfirmDialog, {
