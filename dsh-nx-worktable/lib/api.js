@@ -13,7 +13,7 @@ import { WorktableError } from './store.js'
 /** Request bodies are tiny; anything larger is a bug or an abuse attempt. */
 const MAX_BODY_BYTES = 64 * 1024
 
-/** Strip the public prefix to the API's own action path. */
+/** Prefix the Host mounted this API under. */
 const PREFIX = '/_nx-worktable/api'
 
 /** Write one JSON response. */
@@ -67,103 +67,103 @@ function methodNotAllowed(allowed) {
   return new WorktableError('method-not-allowed', `use ${allowed} for this path`, 405)
 }
 
+/** Require one string field. */
+function requiredString(body, field) {
+  const value = body[field]
+  if (typeof value !== 'string' || value === '') throw new WorktableError('invalid-field', `${field} is required`)
+  return value
+}
+
 /**
  * Build the API against one store.
  * @param {{ store: import('./store.js').WorktableStore, logger?: { warn: (message: string) => void, error?: (message: string) => void } }} options - dependencies.
  * @returns {{ handle: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<void> }} the API.
  */
 export function createApi({ store, logger }) {
+  const ok = (res, state) => sendJson(res, 200, { ok: true, state })
+
   async function dispatch(req, res) {
     const method = req.method ?? 'GET'
     const url = new URL(req.url ?? '/', 'http://nx-worktable.invalid')
     const segments = segmentsOf(url.pathname)
 
-    // GET /state
     if (segments.length === 1 && segments[0] === 'state') {
       if (method !== 'GET') throw methodNotAllowed('GET')
-      sendJson(res, 200, { ok: true, state: store.snapshot() })
+      ok(res, store.snapshot())
       return
     }
 
-    // GET /health
     if (segments.length === 1 && segments[0] === 'health') {
       if (method !== 'GET') throw methodNotAllowed('GET')
       const state = store.state
       sendJson(res, 200, {
         ok: true,
         version: state.version,
-        worktables: state.worktables.length,
-        projects: state.projects.length,
-        sessions: state.sessions.length,
+        added: state.added.length,
+        boundSessions: Object.keys(state.sessionBindings).length,
+        active: state.active,
       })
       return
     }
 
-    // POST /worktables
-    if (segments.length === 1 && segments[0] === 'worktables') {
+    // POST /workbenches/:id  { pinned?, favorite? }  -> add (and activate)
+    if (segments.length === 2 && segments[0] === 'workbenches') {
       if (method !== 'POST') throw methodNotAllowed('POST')
-      sendJson(res, 200, { ok: true, state: store.createWorktable(await readJson(req)) })
+      const body = await readJson(req)
+      ok(res, store.addWorkbench(segments[1], body))
       return
     }
 
-    if (segments.length >= 2 && segments[0] === 'worktables') {
+    // POST /workbenches/:id/(remove|pin|favorite|activate|recent|note|workspaces)
+    if (segments.length === 3 && segments[0] === 'workbenches') {
+      if (method !== 'POST') throw methodNotAllowed('POST')
       const id = segments[1]
-      if (segments.length === 2) {
-        if (method === 'PATCH') {
-          sendJson(res, 200, { ok: true, state: store.updateWorktable(id, await readJson(req)) })
-          return
-        }
-        if (method === 'DELETE') {
-          sendJson(res, 200, { ok: true, state: store.deleteWorktable(id) })
-          return
-        }
-        throw methodNotAllowed('PATCH, DELETE')
-      }
-      if (segments.length === 3 && segments[2] === 'select') {
-        if (method !== 'POST') throw methodNotAllowed('POST')
-        sendJson(res, 200, { ok: true, state: store.selectWorktable(id) })
+      const action = segments[2]
+      const body = await readJson(req)
+      if (action === 'remove') {
+        ok(res, store.removeWorkbench(id))
         return
       }
-      if (segments.length === 3 && segments[2] === 'projects') {
-        if (method !== 'POST') throw methodNotAllowed('POST')
-        sendJson(res, 200, { ok: true, state: store.createProject(id, await readJson(req)) })
+      if (action === 'pin') {
+        ok(res, store.setPinned(id, body.pinned === true))
         return
       }
-      throw new WorktableError('not-found', 'unknown worktable action', 404)
+      if (action === 'favorite') {
+        ok(res, store.setFavorite(id, body.favorite === true))
+        return
+      }
+      if (action === 'activate') {
+        ok(res, store.activate(id))
+        return
+      }
+      if (action === 'recent') {
+        ok(res, store.setRecentSession(id, requiredString(body, 'sessionId')))
+        return
+      }
+      if (action === 'note') {
+        ok(res, store.setNote(id, typeof body.note === 'string' ? body.note : ''))
+        return
+      }
+      if (action === 'workspaces') {
+        ok(res, store.setWorkspaceHidden(id, requiredString(body, 'workspaceId'), body.hidden === true))
+        return
+      }
+      throw new WorktableError('not-found', 'unknown workbench action', 404)
     }
 
-    // PATCH|DELETE /projects/:id
-    if (segments.length === 2 && segments[0] === 'projects') {
-      if (method === 'PATCH') {
-        sendJson(res, 200, { ok: true, state: store.updateProject(segments[1], await readJson(req)) })
-        return
-      }
-      if (method === 'DELETE') {
-        sendJson(res, 200, { ok: true, state: store.deleteProject(segments[1]) })
-        return
-      }
-      throw methodNotAllowed('PATCH, DELETE')
+    // POST /active  {} -> no active workbench
+    if (segments.length === 1 && segments[0] === 'active') {
+      if (method !== 'POST') throw methodNotAllowed('POST')
+      ok(res, store.activate(null))
+      return
     }
 
-    // POST /sessions/(bind|unbind|touch)
-    if (segments.length === 2 && segments[0] === 'sessions') {
+    // POST /sessions/bind { sessionId, workbenchId }  -> one-time claim
+    if (segments.length === 2 && segments[0] === 'sessions' && segments[1] === 'bind') {
       if (method !== 'POST') throw methodNotAllowed('POST')
       const body = await readJson(req)
-      if (segments[1] === 'bind') {
-        sendJson(res, 200, { ok: true, state: store.bindSession(body) })
-        return
-      }
-      if (segments[1] === 'unbind') {
-        if (typeof body.sessionId !== 'string') throw new WorktableError('invalid-field', 'sessionId is required', 400)
-        sendJson(res, 200, { ok: true, state: store.unbindSession(body.sessionId) })
-        return
-      }
-      if (segments[1] === 'touch') {
-        if (typeof body.sessionId !== 'string') throw new WorktableError('invalid-field', 'sessionId is required', 400)
-        sendJson(res, 200, { ok: true, state: store.touchSession(body.sessionId) })
-        return
-      }
-      throw new WorktableError('not-found', 'unknown session action', 404)
+      ok(res, store.bindSession(requiredString(body, 'sessionId'), requiredString(body, 'workbenchId')))
+      return
     }
 
     throw new WorktableError('not-found', 'unknown worktable API path', 404)

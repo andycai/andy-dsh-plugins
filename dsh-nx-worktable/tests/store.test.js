@@ -1,15 +1,17 @@
 /**
- * Store behaviour: validation, lifecycle, persistence and recovery.
+ * Store behaviour: the reference workbench invariants, persistence and recovery.
  */
 
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import {
-  WorktableStore, WorktableError, emptyState, normalizeState, stateFileFor, STATE_VERSION,
+  WorktableStore, WorktableError, emptyState, validateState, stateFileFor, STATE_VERSION, MAX_STATE_BYTES,
 } from '../lib/store.js'
+
+const WS = 'demo.workbench'
 
 async function withStore(run) {
   const dir = await mkdtemp(path.join(tmpdir(), 'nx-worktable-store-'))
@@ -22,154 +24,159 @@ async function withStore(run) {
   }
 }
 
-test('an empty store starts with no worktables and no selection', async () => {
+test('an empty store carries the reference state shape and nothing added', async () => {
   await withStore(async ({ store, dir }) => {
-    assert.deepEqual(store.state.worktables, [])
-    assert.equal(store.state.settings.selectedWorktableId, null)
+    assert.deepEqual(store.state, emptyState())
     assert.equal(store.state.version, STATE_VERSION)
+    assert.equal(store.state.active, null)
     assert.equal(store.file, path.join(dir, 'state.json'))
   })
 })
 
-test('a created worktable becomes the selected one and records its activity', async () => {
+test('adding a workbench activates it, and pin/favorite track the added set', async () => {
   await withStore(async ({ store }) => {
-    const snapshot = store.createWorktable({ title: '  客户项目  ', description: '  本季度交付  ', icon: 'folder', color: 2 })
-    assert.equal(snapshot.worktables.length, 1)
-    const [worktable] = snapshot.worktables
-    assert.equal(worktable.title, '客户项目')
-    assert.equal(worktable.description, '本季度交付')
-    assert.equal(worktable.icon, 'folder')
-    assert.equal(worktable.color, 2)
-    assert.equal(worktable.pinned, false)
-    assert.equal(snapshot.settings.selectedWorktableId, worktable.id)
-    assert.equal(snapshot.activities[0].kind, 'worktable-created')
-    assert.equal(snapshot.activities[0].params.title, '客户项目')
+    const added = store.addWorkbench(WS)
+    assert.deepEqual(added.added, [WS])
+    assert.equal(added.active, WS)
+
+    const pinned = store.setPinned(WS, true)
+    assert.deepEqual(pinned.pinned, [WS])
+    assert.deepEqual(store.setFavorite(WS, true).favorites, [WS])
+    assert.deepEqual(store.setPinned(WS, false).pinned, [])
+    assert.deepEqual(store.setFavorite(WS, false).favorites, [])
   })
 })
 
-test('invalid input is refused with a stable code and no write', async () => {
+test('pin and favorite refuse a workbench that is not added', async () => {
   await withStore(async ({ store }) => {
-    assert.throws(() => store.createWorktable({}), error =>
-      error instanceof WorktableError && error.code === 'invalid-field')
-    assert.throws(() => store.createWorktable({ title: '   ' }), error => error.code === 'invalid-field')
-    assert.throws(() => store.createWorktable({ title: 'x'.repeat(61) }), error => error.code === 'invalid-field')
-    assert.throws(() => store.createWorktable({ title: 'ok', icon: 'nope' }), error => error.code === 'invalid-field')
-    assert.throws(() => store.updateWorktable('missing', { title: 'x' }), error =>
-      error instanceof WorktableError && error.status === 404)
-    assert.deepEqual(store.state.worktables, [])
+    assert.throws(() => store.setPinned('other', true), error => error instanceof WorktableError && error.code === 'not-added')
+    assert.throws(() => store.setFavorite('other', true), error => error.code === 'not-added')
+    assert.throws(() => store.activate('other'), error => error.code === 'not-added')
+    assert.throws(() => store.removeWorkbench('__proto__'), error => error.code === 'invalid-field')
+    assert.deepEqual(store.state.added, [])
   })
 })
 
-test('projects belong to one worktable and survive a title edit', async () => {
+test('a session claim is one-time: rebinding is refused instead of moving it', async () => {
   await withStore(async ({ store }) => {
-    const created = store.createWorktable({ title: 'Alpha' })
-    const id = created.worktables[0].id
-    const withProject = store.createProject(id, { name: '官网改版', note: '先做首页', status: 'paused' })
-    const project = withProject.projects[0]
-    assert.equal(project.worktableId, id)
-    assert.equal(project.status, 'paused')
+    store.addWorkbench('alpha')
+    store.addWorkbench('beta')
+    const bound = store.bindSession('sess-1', 'alpha')
+    assert.deepEqual(bound.sessionBindings, { 'sess-1': 'alpha' })
+    assert.equal(bound.recentSessions.alpha, 'sess-1')
 
-    const renamed = store.updateProject(project.id, { name: '官网 2.0', status: 'active' })
-    assert.equal(renamed.projects[0].name, '官网 2.0')
-    assert.equal(renamed.projects[0].note, '先做首页')
-    assert.ok(renamed.activities.some(row => row.kind === 'project-renamed'))
-    assert.ok(renamed.activities.some(row => row.kind === 'project-status'))
+    assert.throws(() => store.bindSession('sess-1', 'beta'), error =>
+      error instanceof WorktableError && error.code === 'ownership-immutable' && error.status === 409)
 
-    const removed = store.deleteProject(project.id)
-    assert.deepEqual(removed.projects, [])
-    assert.ok(removed.activities.some(row => row.kind === 'project-removed'))
+    const again = store.bindSession('sess-1', 'alpha')
+    assert.deepEqual(again.sessionBindings, { 'sess-1': 'alpha' })
   })
 })
 
-test('a project cannot be added to an unknown worktable', async () => {
+test('a claim requires the workbench to be added, and the recent session to be owned', async () => {
   await withStore(async ({ store }) => {
-    assert.throws(() => store.createProject('nope', { name: 'x' }), error => error.status === 404)
-    assert.deepEqual(store.state.projects, [])
+    assert.throws(() => store.bindSession('sess-1', 'ghost'), error => error.code === 'not-added')
+    store.addWorkbench('alpha')
+    store.addWorkbench('beta')
+    assert.throws(() => store.setRecentSession('beta', 'sess-1'), error => error.code === 'not-owner')
+    store.bindSession('sess-1', 'alpha')
+    assert.equal(store.setRecentSession('alpha', 'sess-1').recentSessions.alpha, 'sess-1')
   })
 })
 
-test('binding is idempotent, movable and reversible without touching the conversation', async () => {
+test('removing a workbench keeps its sessions, notes and hidden workspaces', async () => {
   await withStore(async ({ store }) => {
-    const first = store.createWorktable({ title: 'One' }).worktables[0]
-    const second = store.createWorktable({ title: 'Two' }).worktables.at(-1)
-    const bound = store.bindSession({ sessionId: 'sess-abc', worktableId: first.id, title: '规划会' })
-    assert.equal(bound.sessions.length, 1)
-    assert.equal(bound.sessions[0].title, '规划会')
-    assert.equal(bound.activities[0].kind, 'session-bound')
+    store.addWorkbench(WS)
+    store.bindSession('sess-1', WS)
+    store.setNote(WS, '还记得这个')
+    store.setWorkspaceHidden(WS, 'ws-1', true)
+    const removed = store.removeWorkbench(WS)
+    assert.deepEqual(removed.added, [])
+    assert.equal(removed.active, null)
+    assert.deepEqual(removed.sessionBindings, { 'sess-1': WS })
+    assert.equal(removed.notes[WS], '还记得这个')
+    assert.deepEqual(removed.hiddenWorkspaces[WS], ['ws-1'])
+    assert.equal(removed.recentSessions[WS], undefined)
 
-    const again = store.bindSession({ sessionId: 'sess-abc', worktableId: first.id, title: '规划会 2' })
-    assert.equal(again.sessions.length, 1)
-    assert.equal(again.sessions[0].title, '规划会 2')
-
-    const moved = store.bindSession({ sessionId: 'sess-abc', worktableId: second.id })
-    assert.equal(moved.sessions.length, 1)
-    assert.equal(moved.sessions[0].worktableId, second.id)
-    assert.equal(moved.sessions[0].title, '规划会 2')
-    assert.ok(moved.activities.some(row => row.kind === 'session-moved'))
-
-    const unbound = store.unbindSession('sess-abc')
-    assert.deepEqual(unbound.sessions, [])
-    assert.ok(unbound.activities.some(row => row.kind === 'session-unbound'))
+    // Adding it back restores the note and the workspace visibility.
+    const restored = store.addWorkbench(WS)
+    assert.equal(restored.notes[WS], '还记得这个')
+    assert.deepEqual(restored.hiddenWorkspaces[WS], ['ws-1'])
   })
 })
 
-test('a malformed session id is refused', async () => {
+test('a session keeps its owner while that workbench is removed', async () => {
   await withStore(async ({ store }) => {
-    const profile = store.createWorktable({ title: 'One' }).worktables[0]
-    for (const sessionId of ['', ' has space', '../etc', 'a'.repeat(201), 'x\n']) {
-      assert.throws(() => store.bindSession({ sessionId, worktableId: profile.id }), error =>
-        error instanceof WorktableError && error.code === 'invalid-field', `accepted ${JSON.stringify(sessionId)}`)
-    }
+    store.addWorkbench(WS)
+    store.bindSession('sess-1', WS)
+    store.removeWorkbench(WS)
+    // The owner is still recorded, so the mark on the conversation row stays
+    // truthful; re-adding the workbench makes it active again.
+    assert.equal(store.state.sessionBindings['sess-1'], WS)
+    assert.throws(() => store.bindSession('sess-1', 'someone-else'), error => error.code === 'ownership-immutable')
   })
 })
 
-test('deleting a worktable drops its projects and activity but keeps other worktables', async () => {
+test('activation can be cleared and follows removals', async () => {
   await withStore(async ({ store }) => {
-    const keep = store.createWorktable({ title: 'Keep' }).worktables[0]
-    const drop = store.createWorktable({ title: 'Drop' }).worktables.at(-1)
-    store.createProject(drop.id, { name: 'P' })
-    store.bindSession({ sessionId: 'sess-1', worktableId: drop.id, title: 'C' })
-    const after = store.deleteWorktable(drop.id)
-    assert.deepEqual(after.worktables.map(item => item.id), [keep.id])
-    assert.deepEqual(after.projects, [])
-    assert.deepEqual(after.sessions, [])
-    assert.ok(after.activities.every(row => row.worktableId === keep.id))
-    assert.equal(after.settings.selectedWorktableId, keep.id)
+    store.addWorkbench('alpha')
+    store.addWorkbench('beta')
+    assert.equal(store.state.active, 'beta')
+    assert.equal(store.activate(null).active, null)
+    store.activate('alpha')
+    assert.equal(store.removeWorkbench('alpha').active, 'beta')
+    assert.equal(store.removeWorkbench('beta').active, null)
   })
 })
 
-test('the selection is remembered and falls back when it is dropped', async () => {
-  await withStore(async ({ store }) => {
-    const first = store.createWorktable({ title: 'A' }).worktables[0]
-    const second = store.createWorktable({ title: 'B' }).worktables.at(-1)
-    assert.equal(store.state.settings.selectedWorktableId, second.id)
-    assert.equal(store.selectWorktable(first.id).settings.selectedWorktableId, first.id)
-    assert.equal(store.selectWorktable(null).settings.selectedWorktableId, null)
-    store.selectWorktable(second.id)
-    assert.equal(store.deleteWorktable(second.id).settings.selectedWorktableId, first.id)
-  })
+test('validateState refuses the shapes the reference refuses', () => {
+  const base = emptyState()
+  assert.throws(() => validateState({ ...base, version: 2 }), error => error.code === 'invalid-state')
+  assert.throws(() => validateState({ ...base, extra: 1 }), error => error.code === 'invalid-state')
+  assert.throws(() => validateState({ ...base, added: ['a'], pinned: ['b'] }), error => error.code === 'invalid-state')
+  assert.throws(() => validateState({ ...base, added: ['a'], favorites: ['b'] }), error => error.code === 'invalid-state')
+  assert.throws(() => validateState({ ...base, active: 'a' }), error => error.code === 'invalid-state')
+  assert.throws(() => validateState({ ...base, added: ['a', 'a'] }), error => error.code === 'invalid-state')
+  assert.throws(() => validateState({ ...base, added: ['__proto__'] }), error => error.code === 'invalid-state')
+  // A binding to a workbench that is no longer added stays legal: removing a
+  // workbench must keep the ownership it recorded. Only a NEW binding against a
+  // previous document has to name an added workbench.
+  assert.deepEqual(
+    validateState({ ...base, sessionBindings: { 's-1': 'a' } }).sessionBindings,
+    { 's-1': 'a' },
+  )
+  assert.throws(() => validateState({ ...base, added: ['a'], recentSessions: { a: 's-1' } }), error => error.code === 'invalid-state')
+  assert.throws(() => validateState(emptyState(), { ...base, notes: { a: 'x' } }), error => error.code === 'invalid-state')
+  assert.throws(() => validateState(emptyState(), { ...base, hiddenWorkspaces: { a: ['w'] } }), error => error.code === 'invalid-state')
+  assert.throws(() => validateState({
+    ...base, added: [], sessionBindings: {}, recentSessions: {}, notes: {}, hiddenWorkspaces: {},
+  }, { ...base, added: ['a'], sessionBindings: { 's-1': 'a' } }), error => error.code === 'ownership-immutable')
+  const clean = { ...base, added: ['a'], pinned: ['a'], active: 'a', sessionBindings: { 's-1': 'a' }, recentSessions: { a: 's-1' } }
+  assert.deepEqual(validateState(clean), clean)
 })
 
 test('a flushed document reloads with the same content', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'nx-worktable-reload-'))
   try {
     const first = await WorktableStore.open({ dataDir: dir, delayMs: 0 })
-    const worktable = first.createWorktable({ title: 'Persisted', icon: 'book', color: 4 }).worktables[0]
-    first.createProject(worktable.id, { name: 'Task', note: 'note' })
-    first.bindSession({ sessionId: 'sess-keep', worktableId: worktable.id, title: 'Talk' })
+    first.addWorkbench(WS, { pinned: true, favorite: true })
+    first.bindSession('sess-keep', WS)
+    first.setNote(WS, 'persisted note')
+    first.setWorkspaceHidden(WS, 'ws-9', true)
     await first.close()
 
     const raw = JSON.parse(await readFile(path.join(dir, 'state.json'), 'utf8'))
     assert.equal(raw.version, STATE_VERSION)
-    assert.equal(raw.worktables[0].title, 'Persisted')
+    assert.deepEqual(raw.added, [WS])
 
     const second = await WorktableStore.open({ dataDir: dir, delayMs: 0 })
     try {
-      assert.equal(second.state.worktables[0].title, 'Persisted')
-      assert.equal(second.state.worktables[0].icon, 'book')
-      assert.equal(second.state.projects[0].name, 'Task')
-      assert.equal(second.state.sessions[0].sessionId, 'sess-keep')
-      assert.equal(second.state.settings.selectedWorktableId, worktable.id)
+      assert.deepEqual(second.state.added, [WS])
+      assert.deepEqual(second.state.pinned, [WS])
+      assert.deepEqual(second.state.favorites, [WS])
+      assert.equal(second.state.sessionBindings['sess-keep'], WS)
+      assert.equal(second.state.notes[WS], 'persisted note')
+      assert.deepEqual(second.state.hiddenWorkspaces[WS], ['ws-9'])
     } finally {
       await second.close()
     }
@@ -178,68 +185,59 @@ test('a flushed document reloads with the same content', async () => {
   }
 })
 
-test('a broken document is set aside instead of silently replaced', async () => {
+test('a broken or oversized document is quarantined, never overwritten', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'nx-worktable-broken-'))
   try {
-    await mkdir(dir, { recursive: true })
     await writeFile(path.join(dir, 'state.json'), '{ not json', 'utf8')
     const messages = []
     const store = await WorktableStore.open({ dataDir: dir, delayMs: 0, onError: message => messages.push(message) })
     try {
       assert.equal(messages.length, 1)
       assert.match(messages[0], /could not read/u)
-      assert.deepEqual(store.state.worktables, [])
-      const { readdir } = await import('node:fs/promises')
+      assert.deepEqual(store.state, emptyState())
       const names = await readdir(dir)
       assert.ok(names.some(name => name.startsWith('state.json.corrupt-')), `kept: ${names.join(', ')}`)
     } finally {
       await store.close()
+    }
+
+    // A document that parses but fails validation is quarantined too.
+    const dir2 = await mkdtemp(path.join(tmpdir(), 'nx-worktable-invalid-'))
+    try {
+      await writeFile(path.join(dir2, 'state.json'), JSON.stringify({ version: 99 }), 'utf8')
+      const invalid = await WorktableStore.open({ dataDir: dir2, delayMs: 0, onError: () => {} })
+      assert.deepEqual(invalid.state, emptyState())
+      await invalid.close()
+    } finally {
+      await rm(dir2, { recursive: true, force: true })
+    }
+
+    // An oversized file is refused before parsing.
+    const dir3 = await mkdtemp(path.join(tmpdir(), 'nx-worktable-large-'))
+    try {
+      await writeFile(path.join(dir3, 'state.json'), 'x'.repeat(MAX_STATE_BYTES + 10), 'utf8')
+      const large = await WorktableStore.open({ dataDir: dir3, delayMs: 0, onError: () => {} })
+      assert.deepEqual(large.state, emptyState())
+      await large.close()
+    } finally {
+      await rm(dir3, { recursive: true, force: true })
     }
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
 })
 
-test('normalization drops rows that cannot be trusted and keeps valid ones', () => {
-  const now = 1_700_000_000_000
-  const state = normalizeState({
-    version: 99,
-    worktables: [
-      { id: 'wt_ok', title: 'Good', icon: 'spark', color: 3 },
-      { id: 'wt_ok', title: 'Duplicate' },
-      { id: 'wt_bad', title: '' },
-      { title: 'No id' },
-      null,
-    ],
-    projects: [
-      { id: 'prj_ok', worktableId: 'wt_ok', name: 'P' },
-      { id: 'prj_orphan', worktableId: 'missing', name: 'P' },
-    ],
-    sessions: [
-      { sessionId: 'sess-ok', worktableId: 'wt_ok', title: 'T' },
-      { sessionId: 'bad id', worktableId: 'wt_ok', title: 'T' },
-      { sessionId: 'sess-orphan', worktableId: 'gone' },
-    ],
-    activities: [
-      { worktableId: 'wt_ok', kind: 'session-bound', at: now },
-      { worktableId: 'gone', kind: 'session-bound' },
-    ],
-    settings: { selectedWorktableId: 'gone' },
-  }, now)
-
-  assert.equal(state.version, STATE_VERSION)
-  assert.deepEqual(state.worktables.map(item => item.title), ['Good'])
-  assert.equal(state.worktables[0].icon, 'spark')
-  assert.deepEqual(state.projects.map(item => item.id), ['prj_ok'])
-  assert.deepEqual(state.sessions.map(item => item.sessionId), ['sess-ok'])
-  assert.equal(state.activities.length, 1)
-  assert.equal(state.settings.selectedWorktableId, null)
-})
-
-test('emptyState is a plain JSON value', () => {
-  const state = emptyState(1234)
-  assert.deepEqual(JSON.parse(JSON.stringify(state)), state)
-  assert.equal(state.meta.createdAt, 1234)
+test('a refused change leaves the stored document untouched', async () => {
+  await withStore(async ({ store, dir }) => {
+    store.addWorkbench('alpha')
+    store.addWorkbench('beta')
+    store.bindSession('sess-1', 'alpha')
+    await store.flush()
+    const before = await readFile(path.join(dir, 'state.json'), 'utf8')
+    assert.throws(() => store.bindSession('sess-1', 'beta'), error => error.code === 'ownership-immutable')
+    await store.flush()
+    assert.equal(await readFile(path.join(dir, 'state.json'), 'utf8'), before)
+  })
 })
 
 test('the state file follows DSH_HOME when no directory is configured', () => {

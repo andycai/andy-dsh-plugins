@@ -2,13 +2,14 @@
  * Mount the browser half in jsdom with the real React and drive it like a user.
  *
  * This is a build-time check, not part of `npm test`: it needs React,
- * react-dom and jsdom. Point it at any install that has them, normally the DSH
- * checkout:
+ * react-dom and jsdom. Point it at any install that has them:
  *
- *   node tests/mount.client.mjs --modules <path to a node_modules that holds react, react-dom and jsdom>
+ *   node tests/mount.client.mjs --modules <node_modules with react, react-dom and jsdom>
  *
- * It covers what static rendering cannot: dialogs that only exist after a
- * click, their focus handling, and the error paths the UX review probed.
+ * It covers what static rendering cannot: dialogs that exist only after a
+ * click, the removal confirmation's focus and in-dialog error, the add flow, the
+ * docked-layout action, and starting a workbench conversation through to its
+ * one-time claim.
  */
 
 import { readFileSync } from 'node:fs'
@@ -32,29 +33,30 @@ function candidates(root) {
   return list
 }
 
-function resolveModules(root) {
-  if (root === undefined) return undefined
-  for (const base of candidates(root)) {
+function requireFromModules(name) {
+  for (const base of candidates(modulesRoot)) {
     try {
-      const fromBase = createRequire(path.join(base, 'noop.js'))
-      return {
-        React: fromBase('react'),
-        client: fromBase('react-dom/client'),
-        act: fromBase('react-dom/test-utils').act,
-        jsdom: fromBase('jsdom'),
-      }
+      return createRequire(path.join(base, 'noop.js'))(name)
     } catch {}
   }
-  return undefined
+  throw new Error(`cannot resolve ${name}`)
 }
 
-const modules = resolveModules(modulesRoot)
-if (modules === undefined) {
-  console.log('mount.client: skipped (pass --modules <node_modules with react, react-dom and jsdom> to run)')
+let modules
+try {
+  modules = {
+    React: requireFromModules('react'),
+    client: requireFromModules('react-dom/client'),
+    reactDom: requireFromModules('react-dom'),
+    jsdom: requireFromModules('jsdom'),
+  }
+} catch (error) {
+  console.log(`mount.client: skipped (pass --modules <node_modules with react, react-dom and jsdom>): ${error.message}`)
   process.exit(0)
 }
+
 const { React, client: ReactDomClient, jsdom } = modules
-const act = React.act ?? modules.act
+const act = React.act
 
 /* ------------------------------------------------------------------ */
 /* A DOM.                                                              */
@@ -68,7 +70,6 @@ const { window: win } = dom
 globalThis.window = win
 globalThis.document = win.document
 globalThis.HTMLElement = win.HTMLElement
-globalThis.HTMLButtonElement = win.HTMLButtonElement
 globalThis.Element = win.Element
 globalThis.Node = win.Node
 globalThis.Event = win.Event
@@ -81,7 +82,7 @@ Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configura
 win.IS_REACT_ACT_ENVIRONMENT = true
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-/* jsdom has no layout: give offsetParent a value so the dialog's focus filter keeps buttons. */
+/* jsdom has no layout: give offsetParent a value so the focus filter keeps buttons. */
 Object.defineProperty(win.HTMLElement.prototype, 'offsetParent', {
   get() { return this.isConnected ? this.parentElement : null },
   configurable: true,
@@ -92,76 +93,71 @@ Object.defineProperty(win.HTMLElement.prototype, 'offsetParent', {
 /* ------------------------------------------------------------------ */
 
 const now = Date.now()
-const worktableId = 'wt_seed000001'
-const SEED = {
-  version: 1,
-  meta: { createdAt: now, updatedAt: now },
-  settings: { selectedWorktableId: worktableId },
-  worktables: [
-    { id: worktableId, title: '客户项目', description: '本季度交付', icon: 'folder', color: 1, pinned: false, createdAt: now, updatedAt: now },
-    { id: 'wt_seed000002', title: '内部研发', description: '', icon: 'layers', color: 2, pinned: false, createdAt: now - 1000, updatedAt: now },
-  ],
-  projects: [
-    { id: 'prj_1', worktableId, name: '官网改版', note: '先做首页', status: 'active', createdAt: now, updatedAt: now },
-  ],
-  sessions: [
-    { sessionId: 'sess-bound-0001', worktableId, title: '规划会', workspaceId: 'ws_1', boundAt: now, lastOpenedAt: now },
-  ],
-  activities: [],
+const WS = 'demo.workbench'
+
+function stateWith(patch = {}) {
+  return {
+    version: 1,
+    added: [],
+    pinned: [],
+    favorites: [],
+    active: null,
+    sessionBindings: {},
+    recentSessions: {},
+    notes: {},
+    hiddenWorkspaces: {},
+    ...patch,
+  }
 }
 
+let served = stateWith({ added: [WS], active: WS, sessionBindings: { 'sess-bound-1': WS }, recentSessions: { [WS]: 'sess-bound-1' } })
+
 const SESSIONS = {
-  ids: ['sess-bound-0001'],
-  byId: { 'sess-bound-0001': { id: 'sess-bound-0001', displayTitle: '规划会', updatedAt: now } },
+  ids: ['sess-bound-1'],
+  byId: { 'sess-bound-1': { id: 'sess-bound-1', displayTitle: '规划会', updatedAt: now } },
   phase: 'ready',
   projectionsBySession: {},
 }
-const WORKSPACES = {
-  items: [{ workspaceId: 'ws_1', path: '/tmp/ws-1', title: 'project-one', sessionIds: [], createdAt: '', updatedAt: '' }],
-  archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
-}
+const WORKSPACES = { items: [], archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null }
 
-/** A scripted Host: `responder(path, init)` decides each answer. */
-let responder = () => ({ status: 200, body: { ok: true, state: SEED } })
 const requests = []
+let responder = () => ({ status: 200, body: { ok: true, state: served } })
 win.fetch = async (url, init = {}) => {
-  const pathname = new URL(url, 'http://127.0.0.1:3080/').pathname.replace('/_nx-worktable/api', '')
+  const pathname = new win.URL(url, 'http://127.0.0.1:3080/').pathname.replace('/_nx-worktable/api', '')
   requests.push({ pathname, init })
   const { status = 200, body = {} } = responder(pathname, init) ?? {}
   return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(body) }
 }
 globalThis.fetch = win.fetch
 
+const opened = []
+const dockOpened = []
+const pageOpened = []
+let pickResult = 'ok'
+
 const source = readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'client.js'), 'utf8')
 const dictionaries = {}
 const provided = {}
 const registrations = []
 const effects = []
-// The module reads `window` as a global from inside nested closures, so the
-// loader global has to be the real global, not a function parameter.
+
 win.__ModuleLoader__ = { load: entry => { win.__moduleLoaded = entry } }
-globalThis.window = win
 new Function(source)()
 const registration = win.__moduleLoaded
 if (registration === undefined) throw new Error('client.js did not register a module')
 const moduleExports = registration.factory(name => {
   if (name === 'react') return React
-  if (name === 'react-dom') return requireFromModules('react-dom')
+  if (name === 'react-dom') return modules.reactDom
   throw new Error(`unexpected require: ${name}`)
 })
 
-function requireFromModules(name) {
-  for (const base of candidates(modulesRoot)) {
-    try {
-      return createRequire(path.join(base, 'noop.js'))(name)
-    } catch {}
-  }
-  throw new Error(`cannot resolve ${name}`)
-}
-
 await act(async () => {
   moduleExports.apply({
-    effect(factory) { const dispose = factory(); effects.push(dispose); return dispose },
+    effect(factory) {
+      const dispose = factory()
+      effects.push(dispose)
+      return dispose
+    },
     locale: {
       register(namespace, values) { dictionaries[namespace] = values; return () => {} },
       bind: namespace => key => (dictionaries[namespace]?.zh ?? {})[key] ?? key,
@@ -170,38 +166,42 @@ await act(async () => {
       provide(name, value) { provided[name] = value; return () => { delete provided[name] } },
     },
     slots: {
-      // The real `inject` runs its callback for the owner's declaration and
-      // keeps the returned effect; running it here is what registers anything.
       inject(name, callback) {
         const dispose = callback()
         effects.push(typeof dispose === 'function' ? dispose : () => {})
         return () => {}
       },
-      register(options, component) {
-        registrations.push({ options, component })
-        return () => {}
-      },
+      register(options, component) { registrations.push({ options, component }); return () => {} },
     },
     get(name) {
       if (name === 'uiWorkspace') {
         return {
-          openSession(sessionId) { opened.push(sessionId) },
-          connectWorkspace: async () => 'sess-new-0003',
-          pickDirectory: async () => (pickResult === 'cancel' ? null : '/tmp/ws-picked'),
+          openSession(id) { opened.push(id) },
+          connectWorkspace: async () => 'sess-new-1',
+          pickDirectory: async () => (pickResult === 'cancel' ? null : '/tmp/picked'),
         }
       }
-      if (name === 'workspaces') {
-        return { create: async input => ({ workspaceId: 'ws_2', path: input.path }) }
-      }
+      if (name === 'workspaces') return { create: async input => ({ workspaceId: 'ws-2', path: input.path }) }
+      if (name === 'layout') return { selectPanel(id) { pageOpened.push(id) } }
+      if (name === 'sidebarRight') return { openTab(kind) { dockOpened.push(kind) } }
+      if (name === 'sidebarRightTabs') return { register: () => () => {} }
       return undefined
     },
   })
 })
 
-const opened = []
-let pickResult = 'ok'
-const service = provided.worktables
+const service = provided.workbenches
 await act(async () => { await service.load() })
+
+// A plugin registers its business panel, as a real workbench plugin would.
+const disposeDemo = service.register(
+  { id: WS, title: '演示工作台', description: '演示用' },
+  ({ workbench, actions }) => React.createElement('div', null,
+    React.createElement('span', { className: 'demo-id' }, `DEMO:${workbench.id}`),
+    React.createElement('span', { className: 'demo-actions' },
+      `sessions:${String(actions.sessions.length)}|note:${actions.note}|session:${String(actions.sessionId)}`),
+  ),
+)
 
 /* ------------------------------------------------------------------ */
 /* Mount the page.                                                     */
@@ -228,28 +228,18 @@ await act(async () => { root.render(React.createElement(Page)) })
 
 const failures = []
 const passes = []
-function ok(name) { passes.push(name) }
-function fail(name, detail) { failures.push(`${name}: ${detail}`) }
 function expect(name, condition, detail) {
-  if (condition) ok(name)
-  else fail(name, detail)
+  if (condition) passes.push(name)
+  else failures.push(`${name}: ${detail}`)
 }
 
-const byText = (text, scope = win.document) => [...scope.querySelectorAll('button, [role="tab"]')]
-  .find(element => (element.textContent ?? '').trim() === text)
+const text = () => win.document.body.textContent ?? ''
 const dialog = () => win.document.querySelector('[role="dialog"]')
-const tab = name => byText(name)
-const alertInDialog = () => dialog()?.querySelector('[role="alert"]')
+const buttonByText = (label, scope = win.document) => [...scope.querySelectorAll('button')]
+  .find(element => (element.textContent ?? '').trim() === label)
 
-/**
- * Let a macrotask run inside `act`. The dialogs move focus from a zero-delay
- * timer, so a check that reads activeElement immediately after a click would
- * observe the button that opened the dialog instead.
- */
 async function flush() {
-  await act(async () => {
-    await new Promise(resolve => { setTimeout(resolve, 0) })
-  })
+  await act(async () => { await new Promise(resolve => { setTimeout(resolve, 0) }) })
 }
 
 async function click(element) {
@@ -267,71 +257,73 @@ async function press(key, target = win.document.activeElement ?? win.document.bo
 }
 
 /* ------------------------------------------------------------------ */
-/* 1. The page structure a user sees.                                  */
+/* 1. The registered panel is hosted, with its inputs.                 */
 /* ------------------------------------------------------------------ */
 
-expect('rail lists both worktables', win.document.body.textContent.includes('客户项目') && win.document.body.textContent.includes('内部研发'), 'missing rail entries')
-expect('there is one tabpanel', win.document.querySelectorAll('[role="tabpanel"]').length === 1, 'tabpanel missing')
-const selectedTab = win.document.querySelector('[role="tab"][aria-selected="true"]')
-expect('the selected tab controls the panel', selectedTab?.getAttribute('aria-controls') === 'nxw-tabpanel', 'no aria-controls')
-expect('only the selected tab is in the tab order',
-  [...win.document.querySelectorAll('[role="tab"]')].filter(element => element.tabIndex === 0).length === 1,
-  'roving tabindex missing')
+expect('the business panel renders', text().includes('DEMO:demo.workbench'), text().slice(0, 120))
+const actionsLine = win.document.querySelector('.demo-actions')?.textContent ?? ''
+expect('the panel receives owned sessions', actionsLine.includes('sessions:1'), actionsLine)
+expect('the page passes no session to the panel', actionsLine.includes('session:undefined'), actionsLine)
+expect('the owned conversation is listed', text().includes('规划会'), 'conversation missing')
 
-/* 2. Keyboard navigation on the tab strip. */
-await click(tab('概览'))
-await press('ArrowRight', tab('概览'))
-const afterRight = win.document.querySelector('[role="tab"][aria-selected="true"]')?.textContent
-expect('ArrowRight selects the next view', afterRight === '项目', `selected ${String(afterRight)}`)
+/* 2. The docked layout action reaches the right Sidebar. */
+await click(buttonByText('在会话旁打开'))
+expect('opening beside the conversation calls the right Sidebar', dockOpened.includes('nx-worktable.workbench'), JSON.stringify(dockOpened))
 
-/* 3. The delete dialog: focus, target name, and an error that stays inside. */
-await click(tab('概览'))
-await click(byText('删除'))
-const deleteDialog = dialog()
-expect('the delete dialog names its worktable', (deleteDialog?.textContent ?? '').includes('客户项目'), 'title does not name the target')
-expect('focus moves into the dialog', deleteDialog?.contains(win.document.activeElement) === true, `focus on ${win.document.activeElement?.tagName}`)
-expect('focus starts on Cancel, not Delete',
-  win.document.activeElement?.textContent === '取消', `focus on ${String(win.document.activeElement?.textContent)}`)
+/* 3. Removal: names its target, keeps focus inside, and reports its failure there. */
+await click(buttonByText('从侧栏移除'))
+const removeDialog = dialog()
+expect('the removal dialog names the workbench', (removeDialog?.textContent ?? '').includes('演示工作台'), 'target not named')
+expect('focus moves into the dialog', removeDialog?.contains(win.document.activeElement) === true, `focus on ${String(win.document.activeElement?.tagName)}`)
+expect('focus starts on Cancel', win.document.activeElement?.textContent === '取消', `focus on ${String(win.document.activeElement?.textContent)}`)
 
-responder = () => ({ status: 409, body: { ok: false, error: { code: 'limit-reached', message: 'too many' } } })
-await click(byText('删除', deleteDialog))
-expect('a failed delete reports inside the dialog', alertInDialog() !== null, 'no alert in the dialog')
-expect('the failure is localized', (alertInDialog()?.textContent ?? '').includes('上限'), `saw ${String(alertInDialog()?.textContent)}`)
-expect('the dialog stays open for a retry', dialog() !== null, 'dialog closed on failure')
+responder = () => ({ status: 500, body: { ok: false, error: { code: 'internal', message: 'boom' } } })
+await click(buttonByText('从侧栏移除', removeDialog))
+const inDialog = dialog()?.querySelector('[role="alert"]')
+expect('a failed removal reports inside the dialog', inDialog !== null, 'no alert in the dialog')
+expect('the failure is localized', (inDialog?.textContent ?? '').length > 0 && !(inDialog.textContent ?? '').includes('boom'), String(inDialog?.textContent))
+expect('the dialog stays open for a retry', dialog() !== null, 'dialog closed')
 
-/* Escape closes it and restores focus. */
 await press('Escape', win.document.activeElement)
-expect('Escape closes the dialog', dialog() === null, 'dialog still open')
-responder = () => ({ status: 200, body: { ok: true, state: SEED } })
+expect('Escape closes the dialog', dialog() === null, 'still open')
+responder = () => ({ status: 200, body: { ok: true, state: served } })
 
-/* 4. Pin reorders the rail. */
-const railTitles = () => [...win.document.querySelectorAll('.nxw-item .nxw-item-name')].map(element => element.textContent)
-expect('the newest worktable leads the rail', railTitles()[0] === '客户项目', `saw ${JSON.stringify(railTitles())}`)
-await click(byText('置顶'))
-expect('pinning moves a worktable to the top', railTitles()[0] === '客户项目', `saw ${JSON.stringify(railTitles())}`)
-
-/* 5. A picker cancel is a neutral notice, not an error. */
+/* 4. A cancelled folder picker is a notice, not an error. */
 pickResult = 'cancel'
-await click(tab('会话'))
-await click(byText('选择文件夹…'))
-const notice = win.document.querySelector('[role="status"]')
-expect('cancelling the picker shows a status, not an alert', notice !== null && win.document.querySelector('.nxw-error') === null,
-  `status=${String(notice?.textContent)} error=${String(win.document.querySelector('.nxw-error')?.textContent)}`)
+await click(buttonByText('新建会话'))
+const status = win.document.querySelector('[role="status"]')
+expect('a cancelled picker shows a status', status !== null, 'no status line')
+expect('and not an error', win.document.querySelector('.nxw-error') === null, String(win.document.querySelector('.nxw-error')?.textContent))
 
-/* 6. Starting a conversation binds it. */
+/* 5. Starting a conversation claims it once, then opens it. */
 pickResult = 'ok'
-responder = (pathname) => pathname === '/sessions/bind'
-  ? { status: 200, body: { ok: true, state: { ...SEED, sessions: [...SEED.sessions, { sessionId: 'sess-new-0003', worktableId, title: '', workspaceId: 'ws_2', boundAt: now, lastOpenedAt: now }] } } }
-  : { status: 200, body: { ok: true, state: SEED } }
-await click(byText('选择文件夹…'))
-const bindRequest = requests.filter(request => request.pathname === '/sessions/bind').at(-1)
-expect('a new conversation is bound to the worktable',
-  bindRequest !== undefined && JSON.parse(bindRequest.init.body).sessionId === 'sess-new-0003',
-  'no bind request')
-expect('the new conversation is opened', opened.includes('sess-new-0003'), `opened=${JSON.stringify(opened)}`)
+responder = pathname => pathname === '/sessions/bind'
+  ? { status: 200, body: { ok: true, state: { ...served, sessionBindings: { ...served.sessionBindings, 'sess-new-1': WS } } } }
+  : { status: 200, body: { ok: true, state: served } }
+await click(buttonByText('新建会话'))
+const claim = requests.filter(request => request.pathname === '/sessions/bind').at(-1)
+expect('the new conversation is claimed for the workbench',
+  claim !== undefined && JSON.parse(claim.init.body).workbenchId === WS,
+  'no claim request')
+expect('and opened', opened.includes('sess-new-1'), JSON.stringify(opened))
 
-/* 7. Dispose everything the plugin registered. */
+/* 6. Removing the workbench returns the page to the add list. */
+served = stateWith({ added: [] })
+responder = () => ({ status: 200, body: { ok: true, state: served } })
+await act(async () => { await service.load() })
+expect('no workbench added shows the add list', text().includes('尚未添加工作台'), text().slice(0, 120))
+
+/* 7. Adding it back activates it. */
+served = stateWith({ added: [WS], active: WS })
+await click(buttonByText('添加'))
+expect('adding a workbench shows its panel again', text().includes('DEMO:demo.workbench'), text().slice(0, 120))
+
+/* ------------------------------------------------------------------ */
+/* Dispose everything the plugin registered.                           */
+/* ------------------------------------------------------------------ */
+
 await act(async () => { root.unmount() })
+disposeDemo()
 for (const effect of effects.reverse()) effect?.()
 
 console.log(`mount.client: ${String(passes.length)} checks passed`)

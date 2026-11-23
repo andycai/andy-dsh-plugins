@@ -3,8 +3,8 @@
  *
  * `client.js` calls `window.__ModuleLoader__.load({ id, factory })`; the factory
  * receives a `require` that only resolves the shared React baseline. This helper
- * provides that global, a minimal Cordis-style context, and a fetch either from
- * a script or from a real listener, so tests can exercise the module without a
+ * provides that global, a minimal Cordis-style context, and a fetch either from a
+ * script or from a real listener, so tests can exercise the module without a
  * browser.
  */
 
@@ -26,16 +26,22 @@ export const ReactStub = {
   useRef: value => ({ current: value }),
 }
 
-/** The empty Host document. */
-export const EMPTY_STATE = {
-  version: 1,
-  meta: { createdAt: 1, updatedAt: 1 },
-  settings: { selectedWorktableId: null },
-  worktables: [],
-  projects: [],
-  sessions: [],
-  activities: [],
+/** The empty Host document: the reference workbench state with nothing added. */
+export function emptyState() {
+  return {
+    version: 1,
+    added: [],
+    pinned: [],
+    favorites: [],
+    active: null,
+    sessionBindings: {},
+    recentSessions: {},
+    notes: {},
+    hiddenWorkspaces: {},
+  }
 }
+
+export const EMPTY_STATE = emptyState()
 
 /**
  * Load `client.js`, run `apply`, and return what the module registered.
@@ -43,15 +49,16 @@ export const EMPTY_STATE = {
  *   baseUri?: string,
  *   fetchImpl?: (url: string, init?: object) => Promise<Response>,
  *   responses?: Array<{ status?: number, body?: unknown }>,
- *   onRequest?: (url: string, init: object) => void,
+ *   services?: Record<string, unknown>,
  * }} [options] - loader and fetch knobs.
- * @returns {Promise<{ service: object, ctx: object, requests: Array<object>, dictionaries: object, provided: object, dispose: () => void }>} the loaded module.
+ * @returns {Promise<{ service: object, ctx: object, requests: Array<object>, dictionaries: object, provided: object, registrations: Array<object>, dispose: () => void }>} the loaded module.
  */
 export async function loadClient(options = {}) {
   const responses = [...options.responses ?? []]
   const requests = []
   const dictionaries = {}
   const provided = {}
+  const registrations = []
   const effects = []
 
   globalThis.document = { baseURI: options.baseUri ?? 'http://127.0.0.1:3080/', activeElement: null }
@@ -62,7 +69,6 @@ export async function loadClient(options = {}) {
   } else {
     globalThis.fetch = async (url, init = {}) => {
       requests.push({ url, init })
-      options.onRequest?.(url, init)
       const scripted = responses.shift() ?? { body: { ok: true, state: EMPTY_STATE } }
       const status = scripted.status ?? 200
       return {
@@ -84,6 +90,7 @@ export async function loadClient(options = {}) {
     throw new Error(`unexpected require: ${name}`)
   })
 
+  const services = options.services ?? {}
   const ctx = {
     effect(factory) {
       const dispose = factory()
@@ -104,21 +111,37 @@ export async function loadClient(options = {}) {
       },
     },
     slots: {
-      inject: () => () => {},
-      register: () => () => {},
+      inject(name, callback) {
+        const dispose = callback()
+        effects.push(typeof dispose === 'function' ? dispose : () => {})
+        return () => {}
+      },
+      register(options_, component) {
+        registrations.push({ options: options_, component })
+        return () => {}
+      },
     },
-    get: () => undefined,
+    get(name) {
+      return services[name]
+    },
   }
   moduleExports.apply(ctx)
 
   return {
-    service: provided.worktables,
+    service: provided.workbenches,
     ctx,
     requests,
     dictionaries,
     provided,
+    registrations,
     dispose() {
       for (const effect of effects.reverse()) effect?.()
     },
   }
+}
+
+/** A minimal business panel a test can register. */
+export function samplePanel(label = 'demo-panel') {
+  const Panel = props => ReactStub.createElement('div', { 'data-panel': label }, `${label}:${props.workbench.id}`)
+  return Panel
 }

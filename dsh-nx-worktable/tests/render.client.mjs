@@ -7,11 +7,11 @@
  *
  *   node tests/render.client.mjs --react <path to a node_modules that holds react + react-dom>
  *
- * It loads `client.js` exactly as the module loader does, runs `apply`, loads a
- * seeded snapshot through the stubbed fetch, then renders the sidebar icon, the
- * page (empty and populated), and the Session badge to static markup. A
- * component that throws -- which blanks the whole panel at runtime -- fails
- * here instead of in the browser.
+ * It loads `client.js` exactly as the module loader does, runs `apply`, then
+ * registers a demo workbench through the public service and renders every
+ * surface: the full page in each of its states, the docked tab body, and the
+ * conversation-row mark. A component that throws -- which blanks the whole
+ * panel at runtime -- fails here instead of in the browser.
  */
 
 import { readFileSync } from 'node:fs'
@@ -64,52 +64,45 @@ const source = readFileSync(path.join(dir, '..', 'client.js'), 'utf8')
 /* ------------------------------------------------------------------ */
 
 const now = Date.now()
-const worktableId = 'wt_seed000001'
-const secondId = 'wt_seed000002'
-const SEED = {
-  version: 1,
-  meta: { createdAt: now, updatedAt: now },
-  settings: { selectedWorktableId: worktableId },
-  worktables: [
-    { id: worktableId, title: '客户项目', description: '本季度交付', icon: 'folder', color: 1, pinned: true, createdAt: now, updatedAt: now },
-    { id: secondId, title: '内部研发', description: '', icon: 'layers', color: 2, pinned: false, createdAt: now, updatedAt: now },
-  ],
-  projects: [
-    { id: 'prj_1', worktableId, name: '官网改版', note: '先做首页', status: 'active', createdAt: now, updatedAt: now },
-    { id: 'prj_2', worktableId, name: '数据看板', note: '', status: 'paused', createdAt: now, updatedAt: now },
-  ],
-  sessions: [
-    { sessionId: 'sess-bound-0001', worktableId, title: '规划会', workspaceId: 'ws_1', boundAt: now, lastOpenedAt: now },
-  ],
-  activities: [
-    { id: 'act_1', worktableId, kind: 'worktable-created', params: { title: '客户项目' }, at: now - 60_000 },
-    { id: 'act_2', worktableId, kind: 'project-added', params: { name: '官网改版' }, at: now - 30_000 },
-    { id: 'act_3', worktableId, kind: 'session-bound', params: { title: '规划会' }, at: now - 5_000 },
-  ],
+const WS = 'demo.workbench'
+const WS2 = 'other.workbench'
+
+function stateWith(patch = {}) {
+  return {
+    version: 1,
+    added: [],
+    pinned: [],
+    favorites: [],
+    active: null,
+    sessionBindings: {},
+    recentSessions: {},
+    notes: {},
+    hiddenWorkspaces: {},
+    ...patch,
+  }
 }
 
+const ADDED = stateWith({
+  added: [WS],
+  pinned: [WS],
+  active: WS,
+  sessionBindings: { 'sess-bound-1': WS },
+  recentSessions: { [WS]: 'sess-bound-1' },
+  notes: { [WS]: '一条笔记' },
+})
+
 const SESSIONS = {
-  ids: ['sess-bound-0001', 'sess-other-0002'],
+  ids: ['sess-bound-1', 'sess-other-1'],
   byId: {
-    'sess-bound-0001': { id: 'sess-bound-0001', displayTitle: '规划会', running: false },
-    'sess-other-0002': { id: 'sess-other-0002', displayTitle: '普通会话', running: false },
+    'sess-bound-1': { id: 'sess-bound-1', displayTitle: '规划会', updatedAt: now },
+    'sess-other-1': { id: 'sess-other-1', displayTitle: '普通会话', updatedAt: now },
   },
   phase: 'ready',
   projectionsBySession: {},
 }
+const WORKSPACES = { items: [], archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null }
 
-const WORKSPACES = {
-  items: [
-    { workspaceId: 'ws_1', path: '/tmp/ws-1', title: 'project-one', sessionIds: [], createdAt: '', updatedAt: '' },
-  ],
-  archivedSessionIds: [],
-  pinnedSessionIds: [],
-  state: 'idle',
-  phase: 'ready',
-  error: null,
-}
-
-let served = SEED
+let served = ADDED
 globalThis.document = { baseURI: 'http://127.0.0.1:3080/', activeElement: null }
 Object.defineProperty(globalThis, 'navigator', { value: { language: 'zh-CN' }, configurable: true })
 globalThis.fetch = async () => ({
@@ -123,21 +116,15 @@ globalThis.fetch = async () => ({
 /* ------------------------------------------------------------------ */
 
 let registration = null
-globalThis.window = {
-  __ModuleLoader__: {
-    load(entry) {
-      registration = entry
-    },
-  },
-}
-
-// The module body only reaches for the loader global; evaluate it in this realm.
-new Function('window', 'fetch', 'document', 'navigator', source)(globalThis.window, globalThis.fetch, globalThis.document, globalThis.navigator)
+globalThis.window = { __ModuleLoader__: { load(entry) { registration = entry } } }
+new Function('window', 'fetch', 'document', 'navigator', source)(
+  globalThis.window, globalThis.fetch, globalThis.document, globalThis.navigator,
+)
 if (registration === null) throw new Error('client.js did not register a module')
-if (registration.id !== 'dsh-nx-worktable') throw new Error(`unexpected module id: ${registration.id}`)
 
 const moduleExports = registration.factory(name => {
   if (name === 'react') return React
+  if (name === 'react-dom') return undefined
   throw new Error(`unexpected require: ${name}`)
 })
 
@@ -149,68 +136,47 @@ const dictionaries = {}
 const effects = []
 const provided = {}
 const registrations = []
-let nextDispose = 0
 
 const ctx = {
-  effect(factory, label) {
+  effect(factory) {
     const dispose = factory()
-    effects.push({ dispose, label })
+    effects.push(dispose)
     return () => { dispose?.() }
   },
   locale: {
-    register(namespace, values) {
-      dictionaries[namespace] = values
-      return () => {}
-    },
-    bind(namespace) {
-      const dict = () => dictionaries[namespace] ?? {}
-      return key => (dict().zh ?? {})[key] ?? key
-    },
+    register(namespace, values) { dictionaries[namespace] = values; return () => {} },
+    bind: namespace => key => (dictionaries[namespace]?.zh ?? {})[key] ?? key,
   },
   reflect: {
-    provide(name, value) {
-      provided[name] = value
-      return () => { delete provided[name] }
-    },
+    provide(name, value) { provided[name] = value; return () => { delete provided[name] } },
   },
   slots: {
     inject(name, callback) {
-      effects.push({ dispose: () => {}, label: `inject:${name}` })
-      const effect = callback()
-      if (typeof effect === 'function') effects.push({ dispose: effect, label: `slot:${name}` })
+      const dispose = callback()
+      effects.push(typeof dispose === 'function' ? dispose : () => {})
       return () => {}
     },
-    register(options, component) {
-      registrations.push({ options, component })
-      nextDispose += 1
-      return () => {}
-    },
+    register(options, component) { registrations.push({ options, component }); return () => {} },
   },
   get(name) {
     if (name === 'uiWorkspace') {
-      return {
-        openSession() {},
-        connectWorkspace: async () => 'sess-new-0003',
-        pickDirectory: async () => '/tmp/ws-picked',
-      }
+      return { openSession() {}, connectWorkspace: async () => 'sess-new-1', pickDirectory: async () => '/tmp/picked' }
     }
-    if (name === 'workspaces') {
-      return { create: async () => ({ workspaceId: 'ws_2' }) }
-    }
+    if (name === 'workspaces') return { create: async () => ({ workspaceId: 'ws-2' }) }
     if (name === 'layout') return { selectPanel() {} }
+    if (name === 'sidebarRight') return { openTab() {} }
+    if (name === 'sidebarRightTabs') return { register: () => () => {} }
     return undefined
   },
 }
-const moduleObject = { ...moduleExports }
-if (typeof moduleObject.apply !== 'function') throw new Error('client module has no apply()')
-moduleObject.apply(ctx)
+moduleExports.apply(ctx)
+
+const service = provided.workbenches
+if (service === undefined) throw new Error('the client half did not provide ctx.workbenches')
 
 /* ------------------------------------------------------------------ */
-/* Render every registration.                                          */
+/* Render every surface.                                               */
 /* ------------------------------------------------------------------ */
-
-const service = provided.worktables
-if (service === undefined) throw new Error('the client half did not provide ctx.worktables')
 
 const failures = []
 const rendered = []
@@ -230,104 +196,104 @@ function check(name, element, expectations) {
   rendered.push(`${name} (${String(html.length)} chars)`)
 }
 
-const byName = key => registrations.find(entry => entry.options.name === key)
-
-const panel = byName('main')
-check('main panel (loading)', h(panel.component, {
-  ...panel.options.inject?.() ?? {},
-  useSessions: selector => selector(SESSIONS),
-  useWorkspaces: selector => selector(WORKSPACES),
-}), [['nxw-page', false], ['nxw-spin', true]])
-
-await service.load()
-
-check('main panel (populated)', h(panel.component, {
-  ...panel.options.inject?.() ?? {},
-  useSessions: selector => selector(SESSIONS),
-  useWorkspaces: selector => selector(WORKSPACES),
-}), [
-  ['客户项目', true],
-  ['添加了项目「官网改版」', true],
-  ['内部研发', true],
-  ['本季度交付', true],
-  ['nxw-tabs', true],
-])
-
-check('main panel (projects tab)', h(panel.component, {
-  ...panel.options.inject?.() ?? {},
-  initialTab: 'projects',
-  useSessions: selector => selector(SESSIONS),
-  useWorkspaces: selector => selector(WORKSPACES),
-}), [
-  ['官网改版', true],
-  ['先做首页', true],
-  ['数据看板', true],
-  ['暂停', true],
-])
-
-check('main panel (sessions tab)', h(panel.component, {
-  ...panel.options.inject?.() ?? {},
-  initialTab: 'sessions',
-  useSessions: selector => selector(SESSIONS),
-  useWorkspaces: selector => selector(WORKSPACES),
-}), [
-  ['规划会', true],
-  ['添加已有会话', true],
-  ['普通会话', true],
-  ['新建会话', true],
-  ['项目一', false],
-])
-
-
-served = {
-  ...SEED,
-  worktables: [],
-  projects: [],
-  sessions: [],
-  activities: [],
-  settings: { selectedWorktableId: null },
+const byName = name => registrations.find(entry => entry.options.name === name)
+const nav = {
+  openSession() {},
+  openWorktable() {},
+  openDock() { return true },
+  startWorkbenchSession: async () => 'sess-new-1',
 }
-await service.load()
-
-check('main panel (empty)', h(panel.component, {
-  ...panel.options.inject?.() ?? {},
+const pageProps = () => ({
+  ...byName('main').options.inject(),
+  nav,
   useSessions: selector => selector(SESSIONS),
   useWorkspaces: selector => selector(WORKSPACES),
-}), [
-  ['还没有工作台', true],
-  ['建第一个工作台', true],
+})
+
+/* 1. Loading, before the first read. */
+check('page (loading)', h(byName('main').component, pageProps()), [['正在读取工作台', true]])
+
+/* 2. A frame with no workbench plugin at all. */
+served = stateWith()
+await service.load()
+check('page (no provider)', h(byName('main').component, pageProps()), [
+  ['还没有可用的工作台', true],
+  ['工作台由插件注册', true],
 ])
 
-const icon = byName('sidebar.panellist')
-check('sidebar icon', h(icon.component, { size: 20, active: false }), [['svg', true]])
+/* 3. Registered but not added: the add list names them. */
+const disposeDemo = service.register({ id: WS, title: '演示工作台', description: '演示用', icon: 'book' }, ({ workbench }) => h('div', { className: 'demo-body' }, `DEMO:${workbench.id}`))
+const disposeOther = service.register({ id: WS2, title: '另一个工作台' }, ({ workbench }) => h('div', null, `OTHER:${workbench.id}`))
+check('page (registered, none added)', h(byName('main').component, pageProps()), [
+  ['尚未添加工作台', true],
+  ['演示工作台', true],
+  ['另一个工作台', true],
+  ['DEMO:', false],
+])
 
-served = SEED
+/* 4. Added: the business panel renders, with its inputs. */
+served = ADDED
 await service.load()
+check('page (added, business panel)', h(byName('main').component, pageProps()), [
+  ['DEMO:demo.workbench', true],
+  ['演示工作台', true],
+  ['规划会', true],
+  ['在会话旁打开', true],
+  ['一条笔记', false],
+])
 
-/* A contributed panel: registered by another plugin, rendered as a tab. */
-const disposePanel = service.register({ title: '扩展面板', description: '来自其他插件' }, () => h('div', null, 'PANEL-BODY'))
-check('main panel (contributed tab)', h(panel.component, {
-  ...panel.options.inject?.() ?? {},
-  useSessions: selector => selector(SESSIONS),
-  useWorkspaces: selector => selector(WORKSPACES),
-}), [['扩展面板', true]])
-disposePanel()
-check('main panel (contribution removed)', h(panel.component, {
-  ...panel.options.inject?.() ?? {},
-  useSessions: selector => selector(SESSIONS),
-  useWorkspaces: selector => selector(WORKSPACES),
-}), [['扩展面板', false]])
+/* 5. A panel receives the same inputs on both surfaces. */
+let seen = null
+const disposeProbe = service.register(
+  { id: 'probe.workbench', title: 'Probe' },
+  props => { seen = props; return h('div', null, 'PROBE') },
+)
+served = stateWith({ added: ['probe.workbench'], active: 'probe.workbench' })
+await service.load()
+check('page (probe panel)', h(byName('main').component, pageProps()), [['PROBE', true]])
+if (seen === null) {
+  failures.push('panel inputs: the panel was never rendered')
+} else {
+  const keys = Object.keys(seen).sort()
+  // `t` and `sessionId` are part of the panel contract too; on the full page
+  // there is no session, so it is undefined there.
+  if (keys.join(',') !== 'actions,service,sessionId,t,workbench') failures.push(`panel inputs: got ${keys.join(',')}`)
+  if (seen.sessionId !== undefined) failures.push(`panel inputs: the full page passed a session (${String(seen.sessionId)})`)
+  const actionKeys = Object.keys(seen.actions).sort().join(',')
+  const expectedActions = 'bindSession,note,openDocked,openFullPage,openSession,sessionId,sessions,setNote,startSession,workbenchId'
+  if (actionKeys !== expectedActions) failures.push(`panel actions: got ${actionKeys}`)
+  rendered.push('panel inputs (workbench, actions, service, sessionId, t)')
+}
+disposeProbe()
 
-const badge = byName('sidebar.session.row.trailing')
-check('session badge (bound)', h(badge.component, {
-  ...badge.options.inject?.() ?? {},
-  sessionId: 'sess-bound-0001',
-}), [['客户项目', true]])
+/* 6. The docked surface: same panel, beside the conversation. */
+served = ADDED
+await service.load()
+const tab = byName('sidebar.right.pane.tab')
+check('dock (owned session)', h(tab.component, {
+  ...tab.options.inject('sess-bound-1'),
+  nav,
+}), [
+  ['DEMO:demo.workbench', true],
+  ['切换工作台', true],
+  ['一条笔记', false],
+])
 
-check('session badge (unbound)', h(badge.component, {
-  ...badge.options.inject?.() ?? {},
-  sessionId: 'sess-other-0002',
-}), [['<svg', false]])
+/* 7. The conversation-row mark: only for an owned conversation. */
+const mark = byName('sidebar.session.row.trailing')
+check('row mark (owned)', h(mark.component, { ...mark.options.inject(), sessionId: 'sess-bound-1' }), [
+  ['属于工作台', true],
+])
+check('row mark (ordinary)', h(mark.component, { ...mark.options.inject(), sessionId: 'sess-other-1' }), [
+  ['<svg', false],
+])
+
+/* 8. A provider that unregisters while added leaves an honest page. */
+disposeDemo()
+disposeOther()
+check('page (provider unregistered)', h(byName('main').component, pageProps()), [
+  ['还没有可用的工作台', true],
+])
 
 /* ------------------------------------------------------------------ */
 /* Cleanup and report.                                                 */
@@ -335,12 +301,12 @@ check('session badge (unbound)', h(badge.component, {
 
 for (const effect of effects.reverse()) {
   try {
-    effect.dispose?.()
+    effect?.()
   } catch (error) {
-    failures.push(`dispose ${effect.label}: ${error instanceof Error ? error.message : String(error)}`)
+    failures.push(`dispose: ${error instanceof Error ? error.message : String(error)}`)
   }
 }
-if (provided.worktables !== undefined) failures.push('the service was not disposed')
+if (provided.workbenches !== undefined) failures.push('the service was not disposed')
 
 console.log(`render.client: ${String(rendered.length)} surfaces`)
 for (const line of rendered) console.log(`  ok  ${line}`)

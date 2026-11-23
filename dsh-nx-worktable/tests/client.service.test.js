@@ -1,32 +1,25 @@
 /**
- * The Client-side service other plugins extend through `ctx.worktables`.
+ * The workbench service other plugins register through (`ctx.workbenches`).
  *
- * The module is loaded the way the browser loader loads it; see
- * `load-client.mjs`. A scripted `fetch` stands in for the Host here, so these
- * tests describe the service's own contract rather than the HTTP API.
+ * The module is loaded the way the browser loader loads it; a scripted `fetch`
+ * stands in for the Host, so these tests describe the service's own contract.
  */
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { EMPTY_STATE, loadClient } from './load-client.mjs'
+import { EMPTY_STATE, loadClient, samplePanel } from './load-client.mjs'
 
-const EMPTY = EMPTY_STATE
+const WS = 'demo.workbench'
+const ADDED = { ...EMPTY_STATE, added: [WS], active: WS }
 
 test('load() publishes the Host document and notifies subscribers', async () => {
-  const loaded = await loadClient({
-    responses: [{
-      body: {
-        ok: true,
-        state: { ...EMPTY, worktables: [{ id: 'wt_1', title: 'Alpha', icon: 'grid', color: 0, description: '', pinned: false }] },
-      },
-    }],
-  })
+  const loaded = await loadClient({ responses: [{ body: { ok: true, state: ADDED } }] })
   try {
     let notifications = 0
     const stop = loaded.service.subscribe(() => { notifications += 1 })
     assert.equal(loaded.service.state, null)
     await loaded.service.load()
-    assert.equal(loaded.service.state.worktables[0].title, 'Alpha')
+    assert.deepEqual(loaded.service.state.added, [WS])
     assert.ok(notifications >= 1)
     stop()
     const before = notifications
@@ -41,90 +34,195 @@ test('load() publishes the Host document and notifies subscribers', async () => 
 
 test('concurrent loads share one request, and a retry after failure starts fresh', async () => {
   const loaded = await loadClient({
-    responses: [
-      { body: { ok: true, state: EMPTY } },
-      { status: 500, body: null },
-      { body: { ok: true, state: EMPTY } },
-    ],
+    responses: [{ body: { ok: true, state: EMPTY_STATE } }, { status: 500, body: null }, { body: { ok: true, state: EMPTY_STATE } }],
   })
   try {
     await Promise.all([loaded.service.load(), loaded.service.load(), loaded.service.load()])
-    assert.equal(loaded.requests.length, 1, 'three callers shared one request')
+    assert.equal(loaded.requests.length, 1)
     await assert.rejects(loaded.service.load())
     assert.equal(loaded.requests.length, 2)
     await loaded.service.load()
-    assert.equal(loaded.requests.length, 3, 'the in-flight slot was released')
+    assert.equal(loaded.requests.length, 3)
     assert.equal(loaded.service.failure, null, 'a later success clears the failure')
   } finally {
     loaded.dispose()
   }
 })
 
-test('mutations send JSON and adopt the returned document', async () => {
-  const next = { ...EMPTY, worktables: [{ id: 'wt_2', title: 'Beta', icon: 'layers', color: 1, description: '', pinned: false }] }
-  const loaded = await loadClient({ responses: [{ body: { ok: true, state: next } }] })
+test('register() validates the descriptor and refuses a duplicate identity', async () => {
+  const loaded = await loadClient()
   try {
-    await loaded.service.create({ title: 'Beta', icon: 'layers', color: 1 })
-    const request = loaded.requests.at(-1)
-    assert.equal(request.init.method, 'POST')
-    assert.equal(request.init.headers['content-type'], 'application/json')
-    assert.deepEqual(JSON.parse(request.init.body), { title: 'Beta', icon: 'layers', color: 1 })
-    assert.equal(loaded.service.state.worktables[0].title, 'Beta')
+    const service = loaded.service
+    assert.throws(() => service.register(null, samplePanel()), /descriptor is required/u)
+    assert.throws(() => service.register({ title: 'No id' }, samplePanel()), /descriptor\.id/u)
+    assert.throws(() => service.register({ id: 'bad id', title: 'X' }, samplePanel()), /descriptor\.id/u)
+    assert.throws(() => service.register({ id: 'a' }, samplePanel()), /descriptor\.title/u)
+    assert.throws(() => service.register({ id: 'a', title: 'X' }, null), /panel component/u)
+    assert.throws(() => service.register({ id: 'a', title: 'X', layout: { businessSide: 'up' } }, samplePanel()), /businessSide/u)
+    assert.throws(() => service.register({ id: 'a', title: 'X', layout: { businessWidth: 0.9 } }, samplePanel()), /businessWidth/u)
+    assert.throws(() => service.register({ id: 'a', title: 'X', customFrame: 'yes' }, samplePanel()), /customFrame/u)
+    assert.throws(() => service.register({ id: 'a', title: 'X', icon: 42 }, samplePanel()), /icon/u)
+    assert.throws(() => service.register({ id: 'a', title: 'X', description: 1 }, samplePanel()), /description/u)
+
+    service.register({ id: 'a', title: 'Alpha' }, samplePanel())
+    assert.throws(() => service.register({ id: 'a', title: 'Again' }, samplePanel()), /already registered/u)
+    assert.equal(service.providers.length, 1)
+  } finally {
+    loaded.dispose()
+  }
+})
+
+test('a descriptor is normalised and its defaults mirror the reference', async () => {
+  const loaded = await loadClient({ responses: [{ body: { ok: true, state: ADDED } }] })
+  try {
+    const Panel = samplePanel()
+    const dispose = loaded.service.register({ id: WS, title: '  Demo  ', description: 'does things', icon: 'book' }, Panel)
+    const [entry] = loaded.service.providers
+    assert.equal(entry.title, 'Demo')
+    assert.equal(entry.panelTitle, 'Demo', 'panelTitle defaults to the title')
+    assert.equal(entry.description, 'does things')
+    assert.equal(entry.icon, 'book')
+    assert.equal(entry.layout.businessSide, 'right')
+    assert.equal(entry.layout.businessWidth, 0.36)
+    assert.equal(entry.customFrame, false)
+    assert.equal(entry.Panel, Panel)
+
+    const framed = loaded.service.register({ id: 'x', title: 'X', customFrame: true, layout: { businessSide: 'left', businessWidth: 0.6 } }, Panel)
+    const second = loaded.service.providers[1]
+    assert.equal(second.customFrame, true)
+    assert.equal(second.layout.businessSide, 'left')
+    assert.equal(second.layout.businessWidth, 0.6)
+
+    dispose()
+    framed()
+    assert.equal(loaded.service.providers.length, 0)
+  } finally {
+    loaded.dispose()
+  }
+})
+
+test('addedWorkbenches() puts pinned ones first and drops unloaded providers', async () => {
+  const state = {
+    ...EMPTY_STATE,
+    added: ['b', 'a', 'gone'],
+    pinned: ['a'],
+    favorites: ['b'],
+    active: 'b',
+    notes: { a: 'note-a' },
+    hiddenWorkspaces: { a: ['ws-1'] },
+    recentSessions: { a: 'sess-a' },
+  }
+  const loaded = await loadClient({ responses: [{ body: { ok: true, state } }] })
+  try {
+    loaded.service.register({ id: 'a', title: 'Alpha' }, samplePanel())
+    loaded.service.register({ id: 'b', title: 'Beta' }, samplePanel())
+    await loaded.service.load()
+    const added = loaded.service.addedWorkbenches()
+    assert.deepEqual(added.map(entry => entry.id), ['a', 'b'], 'pinned first, then add order')
+    assert.equal(added[0].pinned, true)
+    assert.equal(added[0].note, 'note-a')
+    assert.deepEqual(added[0].hiddenWorkspaces, ['ws-1'])
+    assert.equal(added[0].recentSessionId, 'sess-a')
+    assert.equal(added[1].favorite, true)
+    assert.equal(loaded.service.active.id, 'b')
+  } finally {
+    loaded.dispose()
+  }
+})
+
+test('active and workbenchOf resolve through the registry, not the document alone', async () => {
+  const state = {
+    ...EMPTY_STATE,
+    added: ['a'],
+    active: 'a',
+    sessionBindings: { 'sess-1': 'a', 'sess-2': 'unloaded' },
+  }
+  const loaded = await loadClient({ responses: [{ body: { ok: true, state } }] })
+  try {
+    await loaded.service.load()
+    assert.equal(loaded.service.active, undefined, 'an unloaded provider is not active')
+    assert.equal(loaded.service.workbenchOf('sess-1'), undefined)
+    const dispose = loaded.service.register({ id: 'a', title: 'Alpha' }, samplePanel())
+    assert.equal(loaded.service.active.id, 'a')
+    assert.equal(loaded.service.workbenchOf('sess-1').id, 'a')
+    assert.equal(loaded.service.workbenchOf('sess-2'), undefined, 'an unloaded owner stays unresolved')
+    assert.equal(loaded.service.workbenchOf('sess-none'), undefined)
+    dispose()
+    assert.equal(loaded.service.active, undefined)
+  } finally {
+    loaded.dispose()
+  }
+})
+
+test('sessionsOf() lists owned conversations with the recent one first', async () => {
+  const state = {
+    ...EMPTY_STATE,
+    added: ['a', 'b'],
+    sessionBindings: { 's-1': 'a', 's-2': 'a', 's-3': 'b' },
+    recentSessions: { a: 's-2' },
+  }
+  const loaded = await loadClient({ responses: [{ body: { ok: true, state } }] })
+  try {
+    await loaded.service.load()
+    assert.deepEqual(loaded.service.sessionsOf('a'), ['s-2', 's-1'])
+    assert.deepEqual(loaded.service.sessionsOf('b'), ['s-3'])
+    assert.deepEqual(loaded.service.sessionsOf('none'), [])
   } finally {
     loaded.dispose()
   }
 })
 
 test('every action reaches its own path with its own method', async () => {
-  const loaded = await loadClient({ responses: Array.from({ length: 10 }, () => ({ body: { ok: true, state: EMPTY } })) })
+  const loaded = await loadClient({ responses: Array.from({ length: 11 }, () => ({ body: { ok: true, state: EMPTY_STATE } })) })
   try {
     const service = loaded.service
-    await service.create({ title: 'x' })
-    await service.update('wt 1', { title: 'y' })
-    await service.remove('wt 1')
-    await service.select('wt 1')
-    await service.addProject('wt 1', { name: 'p' })
-    await service.updateProject('prj 1', { name: 'p2' })
-    await service.removeProject('prj 1')
-    await service.bind({ sessionId: 'sess-1', worktableId: 'wt 1' })
-    await service.unbind('sess-1')
-    await service.touch('sess-1')
+    await service.add('a b', { pinned: true })
+    await service.remove('a b')
+    await service.setPinned('a b', true)
+    await service.setFavorite('a b', true)
+    await service.activate('a b')
+    await service.activate(null)
+    await service.bindSession('sess-1', 'a b')
+    await service.setRecentSession('a b', 'sess-1')
+    await service.setNote('a b', 'text')
+    await service.setWorkspaceHidden('a b', 'ws 1', true)
+    await service.setWorkspaceHidden('a b', 'ws 1', false)
     const seen = loaded.requests.map(request => `${request.init.method ?? 'GET'} ${request.url.replace('http://127.0.0.1:3080/_nx-worktable/api', '')}`)
     assert.deepEqual(seen, [
-      'POST /worktables',
-      'PATCH /worktables/wt%201',
-      'DELETE /worktables/wt%201',
-      'POST /worktables/wt%201/select',
-      'POST /worktables/wt%201/projects',
-      'PATCH /projects/prj%201',
-      'DELETE /projects/prj%201',
+      'POST /workbenches/a%20b',
+      'POST /workbenches/a%20b/remove',
+      'POST /workbenches/a%20b/pin',
+      'POST /workbenches/a%20b/favorite',
+      'POST /workbenches/a%20b/activate',
+      'POST /active',
       'POST /sessions/bind',
-      'POST /sessions/unbind',
-      'POST /sessions/touch',
+      'POST /workbenches/a%20b/recent',
+      'POST /workbenches/a%20b/note',
+      'POST /workbenches/a%20b/workspaces',
+      'POST /workbenches/a%20b/workspaces',
     ])
+    const bind = JSON.parse(loaded.requests[6].init.body)
+    assert.deepEqual(bind, { sessionId: 'sess-1', workbenchId: 'a b' })
   } finally {
     loaded.dispose()
   }
 })
 
-test('a Host refusal is surfaced with its code and keeps the previous snapshot', async () => {
-  const first = { ...EMPTY, worktables: [{ id: 'wt_1', title: 'Alpha', icon: 'grid', color: 0, description: '', pinned: false }] }
+test('a Host refusal keeps its code and the previous snapshot', async () => {
   const loaded = await loadClient({
     responses: [
-      { body: { ok: true, state: first } },
-      { status: 400, body: { ok: false, error: { code: 'invalid-field', message: 'title is required' } } },
+      { body: { ok: true, state: ADDED } },
+      { status: 409, body: { ok: false, error: { code: 'ownership-immutable', message: 'session already belongs to alpha' } } },
     ],
   })
   try {
     await loaded.service.load()
-    await assert.rejects(loaded.service.create({ title: '' }), error => {
-      assert.equal(error.code, 'invalid-field')
-      assert.equal(error.status, 400)
-      assert.match(error.message, /title is required/u)
+    await assert.rejects(loaded.service.bindSession('sess-1', 'beta'), error => {
+      assert.equal(error.code, 'ownership-immutable')
+      assert.equal(error.status, 409)
       return true
     })
-    assert.equal(loaded.service.failure, 'title is required')
-    assert.equal(loaded.service.state.worktables[0].title, 'Alpha')
+    assert.deepEqual(loaded.service.state.added, [WS])
     assert.equal(loaded.service.pending, false)
   } finally {
     loaded.dispose()
@@ -139,54 +237,42 @@ test('an unreadable response body still reports the HTTP status', async () => {
       assert.match(error.message, /HTTP 500/u)
       return true
     })
-    assert.equal(loaded.service.failure !== null, true)
   } finally {
     loaded.dispose()
   }
 })
 
-test('a contributed panel is listed, ordered after the built-ins, and removable', async () => {
-  const loaded = await loadClient()
+test('the sockets the module registers match the two surfaces', async () => {
+  const loaded = await loadClient({ services: { sidebarRightTabs: { register: () => () => {} } } })
   try {
-    const service = loaded.service
-    assert.deepEqual(service.panels, [])
-    let notified = 0
-    const stop = service.subscribe(() => { notified += 1 })
-    const disposeFirst = service.register({ title: ' Reviews ', description: 'QA' }, () => null)
-    const disposeSecond = service.register({ title: 'Timeline' }, () => null)
-    assert.deepEqual(service.panels.map(panel => panel.title), ['Reviews', 'Timeline'])
-    assert.equal(service.panels[0].description, 'QA')
-    assert.ok(notified >= 2)
-
-    disposeFirst()
-    disposeFirst()
-    assert.deepEqual(service.panels.map(panel => panel.title), ['Timeline'])
-    disposeSecond()
-    stop()
-    assert.deepEqual(service.panels, [])
+    const names = loaded.registrations.map(entry => entry.options.name ?? entry.options.key).filter(Boolean)
+    assert.ok(names.includes('sidebar.panellist'), 'sidebar entry')
+    assert.ok(names.includes('main'), 'business full page')
+    assert.ok(names.includes('sidebar.session.row.trailing'), 'ownership mark')
+    assert.ok(names.includes('sidebar.right.pane.tab'), 'docked surface')
+    const main = loaded.registrations.find(entry => entry.options.name === 'main')
+    assert.equal(main.options.key, 'nx-worktable')
+    const tab = loaded.registrations.find(entry => entry.options.name === 'sidebar.right.pane.tab')
+    assert.equal(tab.options.key, 'nx-worktable')
   } finally {
     loaded.dispose()
   }
 })
 
-test('a malformed panel registration is refused', async () => {
+test('without a right-Sidebar service the docked surface is skipped, not fatal', async () => {
   const loaded = await loadClient()
-  try {
-    assert.throws(() => loaded.service.register({}, () => null), /descriptor\.title/u)
-    assert.throws(() => loaded.service.register({ title: '   ' }, () => null), /descriptor\.title/u)
-    assert.throws(() => loaded.service.register({ title: 'X' }, null), /panel component/u)
-  } finally {
-    loaded.dispose()
-  }
+  const names = loaded.registrations.map(entry => entry.options.name).filter(Boolean)
+  assert.ok(names.includes('main'))
+  assert.ok(!names.includes('sidebar.right.pane.tab'))
+  loaded.dispose()
 })
 
 test('disposing the plugin removes the provided service and dictionaries', async () => {
   const loaded = await loadClient()
   assert.ok(loaded.service !== undefined)
-  assert.ok(loaded.dictionaries.nxWorktable !== undefined)
   assert.ok(loaded.dictionaries.nxWorktable.en.panel !== undefined)
   loaded.dispose()
-  assert.equal(loaded.provided.worktables, undefined)
+  assert.equal(loaded.provided.workbenches, undefined)
 })
 
 test('the locale dictionaries cover both languages with the same keys', async () => {
@@ -198,7 +284,9 @@ test('the locale dictionaries cover both languages with the same keys', async ()
       assert.equal(typeof value, 'string', `zh.${key}`)
       assert.notEqual(value.trim(), '', `zh.${key} is empty`)
     }
-    for (const value of Object.values(en)) assert.notEqual(value.trim(), '', 'an English value is empty')
+    for (const [key, value] of Object.entries(en)) {
+      assert.notEqual(value.trim(), '', `en.${key} is empty`)
+    }
   } finally {
     loaded.dispose()
   }
