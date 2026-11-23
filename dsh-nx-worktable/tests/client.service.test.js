@@ -61,6 +61,7 @@ test('register() validates the descriptor and refuses a duplicate identity', asy
     assert.throws(() => service.register({ id: 'a', title: 'X', layout: { businessSide: 'up' } }, samplePanel()), /businessSide/u)
     assert.throws(() => service.register({ id: 'a', title: 'X', layout: { businessWidth: 0.9 } }, samplePanel()), /businessWidth/u)
     assert.throws(() => service.register({ id: 'a', title: 'X', customFrame: 'yes' }, samplePanel()), /customFrame/u)
+    assert.throws(() => service.register({ id: 'a', title: 'X', frame: 'fullscreen' }, samplePanel()), /descriptor\.frame/u)
     assert.throws(() => service.register({ id: 'a', title: 'X', icon: 42 }, samplePanel()), /icon/u)
     assert.throws(() => service.register({ id: 'a', title: 'X', description: 1 }, samplePanel()), /description/u)
 
@@ -84,12 +85,18 @@ test('a descriptor is normalised and its defaults mirror the reference', async (
     assert.equal(entry.icon, 'book')
     assert.equal(entry.layout.businessSide, 'right')
     assert.equal(entry.layout.businessWidth, 0.36)
-    assert.equal(entry.customFrame, false)
+    assert.equal(entry.frame, 'card', 'a panel is a card by default')
     assert.equal(entry.Panel, Panel)
 
-    const framed = loaded.service.register({ id: 'x', title: 'X', customFrame: true, layout: { businessSide: 'left', businessWidth: 0.6 } }, Panel)
+    const framed = loaded.service.register({ id: 'x', title: 'X', frame: 'none', layout: { businessSide: 'left', businessWidth: 0.6 } }, Panel)
     const second = loaded.service.providers[1]
-    assert.equal(second.customFrame, true)
+    assert.equal(second.frame, 'none')
+
+    // The boolean this API shipped with still means "own the body", so a plugin
+    // written against it keeps its layout instead of silently becoming a card.
+    const legacy = loaded.service.register({ id: 'legacy', title: 'L', customFrame: true }, Panel)
+    assert.equal(loaded.service.providers.find(entry => entry.id === 'legacy').frame, 'body')
+    legacy()
     assert.equal(second.layout.businessSide, 'left')
     assert.equal(second.layout.businessWidth, 0.6)
 

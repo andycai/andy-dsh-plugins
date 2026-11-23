@@ -158,9 +158,23 @@ layouts onto the surfaces a plugin may use:
 
 Both render the same `Panel`, so a workbench never needs to know where it runs.
 
-A `customFrame: true` workbench owns its body: the frame keeps only its header
-(and a collapsed conversation list behind a header button), and the panel fills
-everything below it. That is the slot a real business app needs.
+`frame` says how much of the page the panel gets. Every pixel of chrome the frame
+draws is a pixel the business app does not have, and two headers read as a bug:
+
+| `frame` | The frame keeps | For |
+| --- | --- | --- |
+| `'card'` (default) | title header, a card around the panel, the conversation list | a panel that is one section of a page |
+| `'body'` | its header — which carries the frame's actions, not your title — and nothing else | a panel with its own layout that wants the height |
+| `'none'` | nothing, not even the rail | a panel that is a whole application |
+
+With `'none'` one floating control stays on screen and toggles the frame's
+navigation. It is not decoration: it is the only route to the market and the
+installed list. The view select still outranks the panel, so Market, Installed
+and Make a workbench are reachable from any frame — that rule has its own tests,
+because an earlier version broke it.
+
+`customFrame: true` is the older boolean for the same idea, and still means
+`frame: 'body'`.
 
 ## Workbenches
 

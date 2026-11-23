@@ -550,11 +550,38 @@ expect('adding a workbench shows its panel again', text().includes('DEMO:demo.wo
 /* ignored it — a UI that reads as dead keys.                           */
 /* ------------------------------------------------------------------ */
 
-/** A full-frame workbench, the shape a ported Desktop panel has. */
+/** A full-frame workbench, the shape a ported Desktop panel has. Registered
+ *  with the legacy boolean on purpose: a plugin written against it must keep its
+ *  layout rather than silently become a card. */
 const disposeFrame = service.register(
   { id: 'frame.workbench', title: '全屏工作台', panelTitle: '全屏面板', description: 'd', customFrame: true },
   () => React.createElement('div', { className: 'frame-panel' }, 'FRAME-PANEL'),
 )
+
+/** A panel that owns everything, including where the rail would be. */
+const disposeOwn = service.register(
+  { id: 'own.workbench', title: '自有工作台', panelTitle: '自有面板', description: 'd', frame: 'none' },
+  () => React.createElement('div', { className: 'own-panel' }, 'OWN-PANEL'),
+)
+
+/* A `none` panel still has to leave a way back: without it the market, the
+ * installed list and the authoring guide would be unreachable again. */
+served = stateWith({ added: ['own.workbench'], active: 'own.workbench' })
+await act(async () => { await service.load() })
+expect('a `none` panel renders alone', text().includes('OWN-PANEL'), text().slice(0, 120))
+expect('with no rail competing for the width', buttonByText('我的工作台') === undefined, text().slice(0, 160))
+const exit = win.document.querySelector('.nxw-exit')
+expect('and one control back to the frame', exit !== null, 'no exit control')
+if (exit !== null) {
+  await act(async () => {
+    exit.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true }))
+  })
+  await flush()
+}
+expect('which brings the rail back', buttonByText('我的工作台') !== undefined, text().slice(0, 160))
+expect('and the panel keeps its body', text().includes('OWN-PANEL'), text().slice(0, 160))
+served = stateWith({ added: [WS], active: WS })
+await act(async () => { await service.load() })
 
 /** Render the page fresh and report what the market view put on screen. */
 async function marketIn(patch, label) {
@@ -608,6 +635,7 @@ await act(async () => { await service.loadCatalog() })
 // The empty state must offer a way out: with no plugin registered, the market
 // and the authoring view are the only places a workbench can come from.
 disposeFrame()
+disposeOwn()
 await act(async () => { await service.load() })
 await click(buttonByText('我的工作台'))
 served = stateWith({ added: [], active: null })

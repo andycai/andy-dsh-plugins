@@ -130,7 +130,7 @@ test('the generated package registers its workbench and renders its panel', asyn
 
     assert.equal(registered.length, 1)
     assert.equal(registered[0].descriptor.id, 'generated-workbench')
-    assert.equal(registered[0].descriptor.customFrame, true)
+    assert.equal(registered[0].descriptor.frame, 'card')
     const tree = registered[0].Panel({
       workbench: { panelTitle: 'Generated', description: 'from the template' },
       sessionId: undefined,

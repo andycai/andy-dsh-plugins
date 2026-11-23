@@ -98,6 +98,8 @@ window.__ModuleLoader__.load({
       panelFailed: '「{title}」没有渲染成功',
       panelFailedBody: '业务面板抛出了错误，已隔离，框架的其他部分仍可用。修复插件后点重试，或先移除这个工作台。',
       viewWorkspaces: '我的工作台',
+      backToFrame: '显示工作台导航',
+      hideFrameChrome: '隐藏工作台导航',
       addedLabel: '已添加',
       enabledLabel: '已启用',
       viewMarket: '市场',
@@ -222,6 +224,8 @@ window.__ModuleLoader__.load({
       panelFailed: '“{title}” did not render',
       panelFailedBody: 'The business panel threw, so it was isolated; the rest of the frame still works. Fix the plugin and retry, or remove this workbench.',
       viewWorkspaces: 'My workbenches',
+      backToFrame: 'Show the workbench navigation',
+      hideFrameChrome: 'Hide the workbench navigation',
       addedLabel: 'Added',
       enabledLabel: 'Enabled',
       viewMarket: 'Market',
@@ -294,6 +298,31 @@ window.__ModuleLoader__.load({
       bundleNotLoaded: 'Package installed, but its layer failed to load',
       bundleUnknown: 'Installation facts unavailable',
       refreshFacts: 'Refresh installation facts',
+    }
+
+    /**
+     * How much of the page a workbench's panel gets.
+     *
+     * - `card` (default): the frame keeps its title header, a card around the
+     *   panel and the conversation list below it. Right for a panel that is a
+     *   piece of a bigger page.
+     * - `body`: the panel fills everything under the frame's header. No card,
+     *   no conversation list unless the user asks for it.
+     * - `none`: the panel owns the entire body, including where the rail would
+     *   be. One floating control stays on screen, because navigation must never
+     *   be unreachable — a rule this frame has already broken once.
+     */
+    const FRAMES = ['card', 'body', 'none']
+
+    /**
+     * Resolve a descriptor's frame, honouring the boolean this API shipped with.
+     * @param {object} descriptor - the workbench descriptor.
+     * @returns {'card' | 'body' | 'none'} the frame.
+     */
+    function frameOf(descriptor) {
+      if (descriptor.frame !== undefined) return descriptor.frame
+      // `customFrame: true` meant "own the body" before the frame had a name.
+      return descriptor.customFrame === true ? 'body' : 'card'
     }
 
     /** Glyphs a descriptor may name by string; a provider may also pass a component. */
@@ -410,6 +439,9 @@ window.__ModuleLoader__.load({
 .nxw-frame-head { flex: 0 0 auto; }
 .nxw-frame-extras { flex: 0 0 auto; max-height: 38vh; overflow: auto; padding: 12px clamp(14px, 3vw, 36px) 0; box-sizing: border-box; }
 .nxw-frame-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.nxw-exit { position: absolute; right: 14px; bottom: 14px; z-index: 20; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border-radius: 10px; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary); box-shadow: 0 2px 10px color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent); cursor: pointer; opacity: .55; }
+.nxw-exit:hover, .nxw-exit:focus-visible { opacity: 1; border-color: var(--dsw-alias-brand-primary); color: var(--dsw-alias-label-primary); }
+.nxw-exit:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
 @media (max-width: 720px) {
   .nxw-root { flex-direction: column; }
   .nxw-rail { flex: 0 0 auto; border-right: 0; border-bottom: 1px solid var(--dsw-alias-border-l1); }
@@ -478,6 +510,9 @@ window.__ModuleLoader__.load({
           && (!Number.isFinite(layout.businessWidth) || layout.businessWidth < 0.25 || layout.businessWidth > 0.7)) {
           throw new TypeError('nx-worktable: layout.businessWidth must be between 0.25 and 0.7')
         }
+      }
+      if (descriptor.frame !== undefined && !FRAMES.includes(descriptor.frame)) {
+        throw new TypeError(`nx-worktable: descriptor.frame must be one of ${FRAMES.join(', ')}`)
       }
       if (descriptor.customFrame !== undefined && typeof descriptor.customFrame !== 'boolean') {
         throw new TypeError('nx-worktable: descriptor.customFrame must be a boolean')
@@ -714,7 +749,7 @@ window.__ModuleLoader__.load({
               businessSide: descriptor.layout?.businessSide ?? 'right',
               businessWidth: descriptor.layout?.businessWidth ?? 0.36,
             },
-            customFrame: descriptor.customFrame === true,
+            frame: frameOf(descriptor),
             Panel,
           }
           providers.push(entry)
@@ -1599,6 +1634,10 @@ window.__ModuleLoader__.load({
       // docked seat always shows a workbench.
       const [pane, setPane] = useState(initialPane ?? rememberedPane)
       const [notices, setNotices] = useState([])
+      // A `none` frame hides the rail so the panel owns the page. This is the
+      // user's way back to the frame's own navigation, and it is a toggle
+      // rather than a one-way door.
+      const [chromeOpen, setChromeOpen] = useState(false)
       const notify = useCallback((tone, text) => {
         setNotices(current => [{ id: `${String(Date.now())}-${Math.random()}`, tone, text }, ...current].slice(0, 3))
       }, [])
@@ -1659,6 +1698,12 @@ window.__ModuleLoader__.load({
         rememberedPane = next
         setPane(next)
       }, [])
+
+      // The chrome toggle belongs to the `none` panel in front; switching away
+      // from it must not leave the rail in a state that panel chose.
+      useEffect(() => {
+        if (active?.frame !== 'none') setChromeOpen(false)
+      }, [active?.id, active?.frame])
 
       /* ---- shared chrome -------------------------------------------------- */
 
@@ -1783,7 +1828,7 @@ window.__ModuleLoader__.load({
             type: 'button', className: 'nxw-btn', disabled: busy,
             onClick: () => void run(() => service.setFavorite(active.id, !active.favorite)),
           }, active.favorite ? t('unfavorite') : t('favorite')),
-          active.customFrame === true
+          active.frame !== 'card'
             ? h('button', {
               type: 'button', className: 'nxw-btn nxw-btn-ghost', disabled: busy,
               'aria-expanded': showExtras ? 'true' : 'false',
@@ -1795,10 +1840,29 @@ window.__ModuleLoader__.load({
 
       /** The business panel of the active workbench, with or without a frame. */
       const activeBody = () => {
-        // A full-frame workbench hands the whole body to the business app: its
-        // own header and navigation are the design, and stacking ours on top
-        // gives the user two of everything.
-        if (active.customFrame === true) {
+        // `none`: the panel is a whole application with its own chrome, so the
+        // frame keeps nothing but a control back to its own views. The control
+        // is not decoration — without it the market and the installed list have
+        // no way in, which is exactly the dead end this page shipped once.
+        if (active.frame === 'none') {
+          return h(React.Fragment, null,
+            h('div', { className: 'nxw-frame-body' },
+              h(WorkbenchBody, { entry: active, service, sessionId: undefined, t, nav, fill: true }),
+            ),
+            h('button', {
+              type: 'button',
+              className: 'nxw-exit',
+              title: chromeOpen ? t('hideFrameChrome') : t('backToFrame'),
+              'aria-label': chromeOpen ? t('hideFrameChrome') : t('backToFrame'),
+              'aria-expanded': chromeOpen ? 'true' : 'false',
+              onClick: () => setChromeOpen(value => !value),
+            }, h(WorktableIcon, { size: 15 })),
+          )
+        }
+        // `body`: the panel fills everything under the frame's header. The
+        // header stays because it carries the frame's own actions, not the
+        // business app's title.
+        if (active.frame === 'body') {
           return h(React.Fragment, null,
             h('div', { className: 'nxw-frame-head', style: { padding: '14px clamp(14px, 3vw, 36px) 8px' } }, pageNotices(), header()),
             showExtras ? h('div', { className: 'nxw-frame-extras' }, sessionsCard()) : null,
@@ -1882,9 +1946,14 @@ window.__ModuleLoader__.load({
        * and no-plugin states. The buttons still highlighted, so it read as a
        * dead UI rather than a missing branch.
        */
+      // A `none` frame hides the rail while a workbench is in front, so the
+      // panel gets the whole page; the view still has to win over the panel, so
+      // the rail comes back for the market and the authoring guide.
+      const railHidden = pane === 'workbench' && active?.frame === 'none' && !chromeOpen
+
       return h('div', { className: 'nxw-root' },
         h('style', null, STYLES),
-        rail(),
+        railHidden ? null : rail(),
         h('div', { className: 'nxw-main' },
           pane === 'workbench' ? workbenchPane() : otherPane(),
         ),

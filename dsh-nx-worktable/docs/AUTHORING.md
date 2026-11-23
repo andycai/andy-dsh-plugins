@@ -66,7 +66,7 @@ window.__ModuleLoader__.load({
           panelTitle: 'My plan',
           description: 'One line about what this is for.',
           icon: 'grid',            // or a component
-          customFrame: true,       // own the whole body, or false for a card
+          frame: 'card',           // 'card' | 'body' | 'none' — see below
         }, MyPanel), 'my-workbench: panel')
       },
     }
@@ -77,6 +77,26 @@ window.__ModuleLoader__.load({
 Read services as `ctx.workbenches`, never `ctx.get('workbenches')`: a declared
 service is guaranteed to exist when `apply` runs, and a probe that comes back
 empty leaves a silently missing workbench.
+
+### How much of the page you get
+
+`frame` decides what the frame keeps around your panel. Pick the smallest one
+that fits: every pixel of chrome it draws is a pixel the business app does not
+have, and two headers read as a bug.
+
+| `frame` | The frame keeps | Use it when |
+| --- | --- | --- |
+| `'card'` (default) | its title header, a card around the panel, the conversation list below | your panel is one section of a page |
+| `'body'` | its header (which carries *its* actions, not your title) and nothing else | your panel has its own layout and wants the height |
+| `'none'` | nothing — not even the rail | your panel is a whole application |
+
+With `'none'` a single floating control stays on screen; it toggles the frame's
+navigation. Do not cover it: it is the only route to the market and the
+installed list, and the frame will not give your panel the page without keeping
+some way back.
+
+`customFrame: true` is the older boolean for the same idea and still means
+`frame: 'body'`.
 
 ### What the panel receives
 

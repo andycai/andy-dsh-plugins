@@ -156,9 +156,12 @@ window.__ModuleLoader__.load({
           panelTitle: t('panelTitle'),
           description: t('description'),
           icon: 'grid',
-          // true: the panel owns the whole body. false: the frame keeps its card
-          // layout around it.
-          customFrame: true,
+          // 'card': the frame keeps its header, a card around the panel and the
+          //   conversation list. Right for a panel that is part of a page.
+          // 'body': the panel fills everything under the frame's header.
+          // 'none': the panel owns the whole body, rail included, and the frame
+          //   leaves one control to bring its navigation back.
+          frame: 'card',
         }, Bound), '__WORKBENCH_SLUG__: workbench')
       },
     }

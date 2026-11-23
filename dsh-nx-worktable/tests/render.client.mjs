@@ -301,14 +301,14 @@ if (seen === null) {
 }
 disposeProbe()
 
-/* 5b. A customFrame workbench owns its body: header + panel, no card around it. */
+/* 5b. A `body` workbench owns its body: header + panel, no card around it. */
 const disposeFrame = service.register(
-  { id: 'frame.workbench', title: 'Frame WB', customFrame: true },
+  { id: 'frame.workbench', title: 'Frame WB', frame: 'body' },
   props => h('div', { className: 'frame-body', 'data-fill': String(props.actions.sessions.length) }, 'FULL-FRAME'),
 )
 served = stateWith({ added: ['frame.workbench'], active: 'frame.workbench' })
 await service.load()
-check('page (customFrame)', h(byName('main').component, pageProps()), [
+check('page (frame: body)', h(byName('main').component, pageProps()), [
   ['FULL-FRAME', true],
   ['nxw-frame-body', true],
   ['nxw-provider-body--fill', true],
@@ -318,6 +318,37 @@ check('page (customFrame)', h(byName('main').component, pageProps()), [
   ['class="nxw-card"', false],
   ['class="nxw-frame-extras"', false],
 ])
+/* 5d. A `none` workbench takes the whole body, rail included, and keeps one
+ * control back to the frame's own views. Without that control the market and the
+ * installed list would have no way in — the dead end this page shipped once. */
+const disposeOwn = service.register(
+  { id: 'own.workbench', title: 'Own WB', frame: 'none' },
+  () => h('div', { className: 'own-body' }, 'WHOLE-BODY'),
+)
+served = stateWith({ added: ['own.workbench'], active: 'own.workbench' })
+await service.load()
+await service.loadCatalog()
+check('page (frame: none)', h(byName('main').component, pageProps()), [
+  ['WHOLE-BODY', true],
+  ['nxw-provider-body--fill', true],
+  ['nxw-exit', true],
+  // No rail, no frame header: the panel is the page.
+  ['aria-label="我的工作台"', false],
+  ['class="nxw-frame-head"', false],
+])
+// The market still wins over the panel, so the way in is never a dead end.
+check('page (frame: none + market view)', h(byName('main').component, {
+  ...pageProps(),
+  initialPane: 'market',
+}), [
+  ['工作台目录', true],
+  ['WHOLE-BODY', false],
+  ['我的工作台', true],
+])
+served = stateWith({ added: [WS], active: WS })
+await service.load()
+disposeOwn()
+
 /* 5c. The view switch outranks the panel's own layout in every state. */
 await service.loadCatalog()
 /*
@@ -325,7 +356,7 @@ await service.loadCatalog()
  * before it looked at the view, so these three cases rendered the panel while
  * the rail highlighted "市场". Each branch had been checked on its own; the
  * combination was not. */
-check('page (customFrame + market view)', h(byName('main').component, {
+check('page (frame: body + market view)', h(byName('main').component, {
   ...pageProps(),
   initialPane: 'market',
 }), [
