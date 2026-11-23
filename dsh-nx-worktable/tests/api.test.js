@@ -345,3 +345,44 @@ test('without an authoring surface the routes say so', async t => {
     assert.equal(res.value.error.code, 'no-authoring', path)
   }
 })
+
+test('a typed refusal keeps its status and code', async t => {
+  // The market, the scaffold and the doctor throw their own error classes. The
+  // browser keys its messages off `error.code` (an occupied directory, a package
+  // that is not a workbench), so flattening these into a 500 makes those
+  // messages unreachable — it did exactly that before this test existed.
+  const market = {
+    async list() { return { entries: [] } },
+    async install(name) {
+      throw Object.assign(new Error(`${name} is not in the catalog`), { code: 'not-in-catalog', status: 404 })
+    },
+    async remove() {
+      throw Object.assign(new Error('that directory already exists'), { code: 'target-exists', status: 409 })
+    },
+  }
+  const runtime = await makeRuntime({ api: { market } })
+  t.after(runtime.cleanup)
+
+  const notFound = await call(runtime.base, '/market/install', { method: 'POST', body: { name: 'evil' } })
+  assert.equal(notFound.status, 404)
+  assert.equal(notFound.value.error.code, 'not-in-catalog')
+
+  const conflict = await call(runtime.base, '/market/remove', { method: 'POST', body: { name: 'x' } })
+  assert.equal(conflict.status, 409)
+  assert.equal(conflict.value.error.code, 'target-exists')
+})
+
+test('an unexpected failure stays an opaque 500', async t => {
+  const market = {
+    async list() { return { entries: [] } },
+    async install() { throw new Error('pnpm exploded with a secret token abc123') },
+    async remove() { return {} },
+  }
+  const runtime = await makeRuntime({ api: { market } })
+  t.after(runtime.cleanup)
+
+  const res = await call(runtime.base, '/market/install', { method: 'POST', body: { name: 'x' } })
+  assert.equal(res.status, 500)
+  assert.equal(res.value.error.code, 'internal')
+  assert.doesNotMatch(res.value.error.message, /abc123/u, 'an unexpected message is not echoed to the browser')
+})

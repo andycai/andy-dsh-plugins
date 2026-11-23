@@ -276,8 +276,18 @@ export function createApi({ store, logger, bundles, market, authoring }) {
       try {
         await dispatch(req, res)
       } catch (error) {
-        const known = error instanceof WorktableError
-        const status = known ? error.status : 500
+        // Refusals travel as their own error classes: the catalog, the market,
+        // the scaffold and the doctor each carry a `code` and, where it matters,
+        // a `status`. Recognising only WorktableError would flatten every one of
+        // them into an opaque 500 and hide the reason the browser needs.
+        const typed = error !== null && typeof error === 'object'
+          && typeof error.code === 'string' && error.code !== ''
+        const known = error instanceof WorktableError || typed
+        const status = error instanceof WorktableError
+          ? error.status
+          : Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599
+            ? error.status
+            : 500
         if (!known) logger?.error?.(`nx-worktable: ${error instanceof Error ? error.stack ?? error.message : String(error)}`)
         if (!res.headersSent) {
           sendJson(res, status, {
