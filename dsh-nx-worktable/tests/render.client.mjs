@@ -275,6 +275,27 @@ if (seen === null) {
 }
 disposeProbe()
 
+/* 5b. A customFrame workbench owns its body: header + panel, no card around it. */
+const disposeFrame = service.register(
+  { id: 'frame.workbench', title: 'Frame WB', customFrame: true },
+  props => h('div', { className: 'frame-body', 'data-fill': String(props.actions.sessions.length) }, 'FULL-FRAME'),
+)
+served = stateWith({ added: ['frame.workbench'], active: 'frame.workbench' })
+await service.load()
+check('page (customFrame)', h(byName('main').component, pageProps()), [
+  ['FULL-FRAME', true],
+  ['nxw-frame-body', true],
+  ['nxw-provider-body--fill', true],
+  // The style block mentions every class, so assert the rendered attribute
+  // instead: a full-frame workbench is not wrapped in a card, and its
+  // conversation list stays collapsed until asked for.
+  ['class="nxw-card"', false],
+  ['class="nxw-frame-extras"', false],
+])
+served = stateWith({ added: [WS], active: WS })
+await service.load()
+disposeFrame()
+
 /* 6. The docked surface: same panel, beside the conversation. */
 served = ADDED
 await service.load()

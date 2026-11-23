@@ -255,6 +255,11 @@ window.__ModuleLoader__.load({
 .nxw-tabpane-head .nxw-field { flex: 1 1 140px; }
 .nxw-badge { display: inline-grid; place-items: center; color: var(--dsw-alias-label-secondary); }
 .nxw-provider-body { min-width: 0; min-height: 0; }
+.nxw-provider-body--fill { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.nxw-provider-body--fill > * { flex: 1 1 auto; min-height: 0; }
+.nxw-frame-head { flex: 0 0 auto; }
+.nxw-frame-extras { flex: 0 0 auto; max-height: 38vh; overflow: auto; padding: 12px clamp(14px, 3vw, 36px) 0; box-sizing: border-box; }
+.nxw-frame-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 @media (max-width: 720px) {
   .nxw-root { flex-direction: column; }
   .nxw-rail { flex: 0 0 auto; border-right: 0; border-bottom: 1px solid var(--dsw-alias-border-l1); }
@@ -643,7 +648,7 @@ window.__ModuleLoader__.load({
      * The business panel of one workbench. A provider's component receives the
      * same inputs on both surfaces, so it never needs to know where it runs.
      */
-    function WorkbenchBody({ entry, service, sessionId, t, nav }) {
+    function WorkbenchBody({ entry, service, sessionId, t, nav, fill = false }) {
       const Panel = entry.Panel
       const sessions = service.sessionsOf(entry.id)
       const actions = useMemo(() => ({
@@ -658,7 +663,10 @@ window.__ModuleLoader__.load({
         openFullPage: () => nav.openWorktable(),
         openDocked: () => nav.openDock(),
       }), [entry, nav, service, sessionId, sessions])
-      return h('div', { className: 'nxw-provider-body', 'data-workbench': entry.id },
+      return h('div', {
+        className: fill ? 'nxw-provider-body nxw-provider-body--fill' : 'nxw-provider-body',
+        'data-workbench': entry.id,
+      },
         h(Panel, { workbench: entry, sessionId, actions, service, t }),
       )
     }
@@ -715,6 +723,10 @@ window.__ModuleLoader__.load({
       const [failure, setFailure] = useState(null)
       const [notice, setNotice] = useState(null)
       const [confirmRemove, setConfirmRemove] = useState(false)
+      // A full-frame workbench gives its whole body to the business app, so the
+      // frame's own conversation list sits behind this toggle instead of taking
+      // space the app asked for.
+      const [showExtras, setShowExtras] = useState(false)
 
       useEffect(() => { void service.load().catch(() => {}) }, [service])
 
@@ -783,6 +795,123 @@ window.__ModuleLoader__.load({
         )
       }
 
+      /** The frame's own conversation list. */
+      const sessionsCard = () => h('section', { className: 'nxw-card' },
+        h('div', { className: 'nxw-card-head' },
+          h('h2', { className: 'nxw-card-title' }, t('sessions')),
+          h('button', {
+            type: 'button', className: 'nxw-btn', disabled: busy,
+            onClick: () => void run(async () => {
+              const result = await nav.startWorkbenchSession(active, { workspaces: workspaceState })
+              if (result === 'cancelled') setNotice(t('pickCancelled'))
+            }),
+          }, t('startSession')),
+        ),
+        h('p', { className: 'nxw-muted nxw-small' }, t('sessionsUnfiltered')),
+        bound.length === 0
+          ? h('p', { className: 'nxw-muted nxw-small' }, t('sessionsEmpty'))
+          : h('div', { className: 'nxw-list' }, bound.map(session => h('div', { className: 'nxw-row', key: session.sessionId },
+            h('div', { className: 'nxw-row-main' },
+              h('span', { className: 'nxw-row-title' }, session.title),
+              h('span', { className: 'nxw-row-meta' }, relative(t, session.updatedAt)),
+            ),
+            session.recent ? h('span', { className: 'nxw-chip' }, t('lastOpened')) : null,
+            h('button', {
+              type: 'button', className: 'nxw-btn', disabled: busy,
+              'aria-label': `${t('open')} ${session.title}`,
+              onClick: () => void run(async () => {
+                await service.setRecentSession(active.id, session.sessionId)
+                nav.openSession(session.sessionId)
+              }),
+            }, t('open')),
+          ))),
+      )
+
+      /** Title and actions for the workbench in front. */
+      const header = () => h('header', { className: 'nxw-head' },
+        h('div', { className: 'nxw-head-main' },
+          h('div', { className: 'nxw-head-row' },
+            h('span', { className: 'nxw-item-glyph' }, h(WorkbenchIcon, { icon: active.icon, size: 22 })),
+            h('h2', { className: 'nxw-title' }, active.panelTitle),
+            active.pinned ? h('span', { className: 'nxw-chip' }, t('pinned')) : null,
+            active.favorite ? h('span', { className: 'nxw-chip' }, t('favorite')) : null,
+          ),
+          active.description === '' ? null : h('p', { className: 'nxw-sub' }, active.description),
+          h('div', { className: 'nxw-meta' },
+            h('span', null, `${String(bound.length)} · ${t('sessions')}`),
+            active.audience === '' ? null : h('span', null, active.audience),
+          ),
+        ),
+        h('div', { className: 'nxw-actions' },
+          h('button', {
+            type: 'button', className: 'nxw-btn nxw-btn-primary', disabled: busy,
+            title: t('openDockHint'),
+            onClick: () => void run(async () => {
+              if (nav.openDock() !== true) setFailure(t('dockNeedsSession'))
+            }),
+          }, t('openDock')),
+          h('button', {
+            type: 'button', className: 'nxw-btn', disabled: busy,
+            onClick: () => void run(() => service.setFavorite(active.id, !active.favorite)),
+          }, active.favorite ? t('unfavorite') : t('favorite')),
+          active.customFrame === true
+            ? h('button', {
+              type: 'button', className: 'nxw-btn nxw-btn-ghost', disabled: busy,
+              'aria-expanded': showExtras ? 'true' : 'false',
+              onClick: () => setShowExtras(value => !value),
+            }, `${t('sessions')} (${String(bound.length)})`)
+            : null,
+        ),
+      )
+
+      const alerts = () => (failure === null ? null : h('p', { className: 'nxw-error', role: 'alert' }, failure))
+      const noticeLine = () => (notice === null ? null : h('p', { className: 'nxw-note', role: 'status' }, notice))
+
+      // A full-frame workbench owns its body: the header stays, the panel fills
+      // everything below it, and nothing else competes for that space.
+      if (active !== undefined && active.customFrame === true) {
+        return h('div', { className: 'nxw-root' },
+          h('style', null, STYLES),
+          h(Switcher, {
+            t,
+            added,
+            activeId: active.id,
+            busy,
+            onSelect: id => void run(() => service.activate(id)),
+            onPin: id => void run(() => service.setPinned(id, true)),
+            onUnpin: id => void run(() => service.setPinned(id, false)),
+            onRemove: () => setConfirmRemove(true),
+          }),
+          h('div', { className: 'nxw-main' },
+            h('div', { className: 'nxw-frame-head', style: { padding: '16px clamp(14px, 3vw, 36px) 10px' } },
+              alerts(),
+              noticeLine(),
+              header(),
+            ),
+            showExtras ? h('div', { className: 'nxw-frame-extras' }, sessionsCard()) : null,
+            h('div', { className: 'nxw-frame-body' },
+              h(WorkbenchBody, { entry: active, service, sessionId: undefined, t, nav, fill: true }),
+            ),
+          ),
+          confirmRemove
+            ? h(ConfirmDialog, {
+              t,
+              title: t('removeTitle', { title: active.panelTitle }),
+              body: t('removeBody'),
+              confirmLabel: t('remove'),
+              destructive: true,
+              busy,
+              failure,
+              onCancel: () => { setConfirmRemove(false); setFailure(null) },
+              onConfirm: () => void run(async () => {
+                await service.remove(active.id)
+                setConfirmRemove(false)
+              }),
+            })
+            : null,
+        )
+      }
+
       return h('div', { className: 'nxw-root' },
         h('style', null, STYLES),
         added.length === 0
@@ -825,34 +954,7 @@ window.__ModuleLoader__.load({
                     h('p', { className: 'nxw-muted' }, t('emptyBody')),
                   )
                   : h(React.Fragment, null,
-                    h('header', { className: 'nxw-head' },
-                      h('div', { className: 'nxw-head-main' },
-                        h('div', { className: 'nxw-head-row' },
-                          h('span', { className: 'nxw-item-glyph' }, h(WorkbenchIcon, { icon: active.icon, size: 22 })),
-                          h('h2', { className: 'nxw-title' }, active.panelTitle),
-                          active.pinned ? h('span', { className: 'nxw-chip' }, t('pinned')) : null,
-                          active.favorite ? h('span', { className: 'nxw-chip' }, t('favorite')) : null,
-                        ),
-                        active.description === '' ? null : h('p', { className: 'nxw-sub' }, active.description),
-                        h('div', { className: 'nxw-meta' },
-                          h('span', null, `${String(bound.length)} · ${t('sessions')}`),
-                          active.audience === '' ? null : h('span', null, active.audience),
-                        ),
-                      ),
-                      h('div', { className: 'nxw-actions' },
-                        h('button', {
-                          type: 'button', className: 'nxw-btn nxw-btn-primary', disabled: busy,
-                          title: t('openDockHint'),
-                          onClick: () => void run(async () => {
-                            if (nav.openDock() !== true) setFailure(t('dockNeedsSession'))
-                          }),
-                        }, t('openDock')),
-                        h('button', {
-                          type: 'button', className: 'nxw-btn', disabled: busy,
-                          onClick: () => void run(() => service.setFavorite(active.id, !active.favorite)),
-                        }, active.favorite ? t('unfavorite') : t('favorite')),
-                      ),
-                    ),
+                    header(),
                     h('section', { className: 'nxw-card' },
                       h('div', { className: 'nxw-card-head' },
                         h('h2', { className: 'nxw-card-title' }, active.panelTitle),
@@ -860,36 +962,7 @@ window.__ModuleLoader__.load({
                       ),
                       h(WorkbenchBody, { entry: active, service, sessionId: undefined, t, nav }),
                     ),
-                    h('section', { className: 'nxw-card' },
-                      h('div', { className: 'nxw-card-head' },
-                        h('h2', { className: 'nxw-card-title' }, t('sessions')),
-                        h('button', {
-                          type: 'button', className: 'nxw-btn', disabled: busy,
-                          onClick: () => void run(async () => {
-                            const result = await nav.startWorkbenchSession(active, { workspaces: workspaceState })
-                            if (result === 'cancelled') setNotice(t('pickCancelled'))
-                          }),
-                        }, t('startSession')),
-                      ),
-                      h('p', { className: 'nxw-muted nxw-small' }, t('sessionsUnfiltered')),
-                      bound.length === 0
-                        ? h('p', { className: 'nxw-muted nxw-small' }, t('sessionsEmpty'))
-                        : h('div', { className: 'nxw-list' }, bound.map(session => h('div', { className: 'nxw-row', key: session.sessionId },
-                          h('div', { className: 'nxw-row-main' },
-                            h('span', { className: 'nxw-row-title' }, session.title),
-                            h('span', { className: 'nxw-row-meta' }, relative(t, session.updatedAt)),
-                          ),
-                          session.recent ? h('span', { className: 'nxw-chip' }, t('lastOpened')) : null,
-                          h('button', {
-                            type: 'button', className: 'nxw-btn', disabled: busy,
-                            'aria-label': `${t('open')} ${session.title}`,
-                            onClick: () => void run(async () => {
-                              await service.setRecentSession(active.id, session.sessionId)
-                              nav.openSession(session.sessionId)
-                            }),
-                          }, t('open')),
-                        ))),
-                    ),
+                    sessionsCard(),
                   ),
             ),
           ),
@@ -962,7 +1035,7 @@ window.__ModuleLoader__.load({
         ),
         h('div', { className: 'nxw-tabpane-scroll' },
           h('div', { className: 'nxw-inner', style: { padding: '14px 14px 28px' } },
-            h(WorkbenchBody, { entry: active, service, sessionId, t, nav }),
+            h(WorkbenchBody, { entry: active, service, sessionId, t, nav, fill: true }),
           ),
         ),
       )
