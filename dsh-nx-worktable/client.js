@@ -998,7 +998,10 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots'],
+      // `locale` is a service too: Cordis throws when a plugin reads a service
+      // it did not declare, so both are listed even though one is a store of
+      // dictionaries and the other a slot registry.
+      inject: ['slots', 'locale'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'nx-worktable: dictionaries')
         const tt = makeT(ctx.locale.bind(NS))
@@ -1089,22 +1092,25 @@ window.__ModuleLoader__.load({
           inject: () => ({ service, t: tt }),
         }, SessionWorkbenchMark))
 
-        // The docked surface. Type and body share one effect, so a composition
-        // without the right Sidebar simply has no docked surface while the full
-        // page keeps working.
-        const types = ctx.get('sidebarRightTabs')
-        if (types !== undefined && typeof types.register === 'function') {
-          ctx.effect(() => types.register({
+        // The docked surface is optional: it needs the right Sidebar's tab
+        // registry. `ctx.inject` keeps this scope inactive in a composition
+        // without that package, while the full page above keeps working.
+        ctx.inject(['sidebarRightTabs'], scoped => scoped.effect(() => {
+          const disposeType = scoped.sidebarRightTabs.register({
             id: TAB_ID,
             kind: TAB_KIND,
             title: () => tt('panel'),
-          }), 'nx-worktable: tab type')
-          ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+          })
+          const disposeSeat = scoped.slots.inject('sidebar.right.pane.tab', () => scoped.slots.register({
             name: 'sidebar.right.pane.tab',
             key: TAB_ID,
             inject: sessionId => ({ service, nav, t: tt, sessionId }),
           }, WorkbenchTab))
-        }
+          return () => {
+            disposeSeat?.()
+            disposeType?.()
+          }
+        }, 'nx-worktable: docked surface'))
       },
     }
   },

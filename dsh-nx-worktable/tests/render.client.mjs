@@ -158,6 +158,15 @@ const ctx = {
     },
     register(options, component) { registrations.push({ options, component }); return () => {} },
   },
+  inject(names, callback) {
+    // Optional surfaces: run the callback with a scope that may read the named
+    // services, exactly as Cordis does when they are present.
+    const parent = this
+    const scope = Object.create(parent)
+    for (const name of names) Object.defineProperty(scope, name, { get: () => parent.get(name) })
+    callback(scope)
+    return () => {}
+  },
   get(name) {
     if (name === 'uiWorkspace') {
       return { openSession() {}, connectWorkspace: async () => 'sess-new-1', pickDirectory: async () => '/tmp/picked' }

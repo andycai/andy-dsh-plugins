@@ -91,18 +91,29 @@ export async function loadClient(options = {}) {
   })
 
   const services = options.services ?? {}
+  // Cordis only exposes services a plugin declared in `inject`; reading another
+  // one throws. Mirroring that here is what catches a missing `locale` or
+  // `sidebarRight` declaration instead of letting a permissive stub hide it.
+  const declared = new Set(moduleExports.inject ?? [])
+  const guarded = (name, value) => {
+    if (!declared.has(name)) throw new Error(`nx-worktable: reading undeclared service '${name}'`)
+    if (value === undefined) throw new Error(`nx-worktable: declared service '${name}' was not provided`)
+    return value
+  }
   const ctx = {
     effect(factory) {
       const dispose = factory()
       effects.push(dispose)
       return dispose
     },
-    locale: {
-      register(namespace, values) {
-        dictionaries[namespace] = values
-        return () => {}
-      },
-      bind: namespace => key => (dictionaries[namespace]?.en ?? {})[key] ?? key,
+    get locale() {
+      return guarded('locale', {
+        register(namespace, values) {
+          dictionaries[namespace] = values
+          return () => {}
+        },
+        bind: namespace => key => (dictionaries[namespace]?.en ?? {})[key] ?? key,
+      })
     },
     reflect: {
       provide(name, value) {
@@ -122,7 +133,28 @@ export async function loadClient(options = {}) {
       },
     },
     get(name) {
-      return services[name]
+      if (name === 'locale') return this.locale
+      if (name === 'slots') return this.slots
+      return declared.has(name) ? guarded(name, services[name]) : undefined
+    },
+    // `ctx.inject` runs its callback only once every named service exists, with
+    // a scope that may read them; this is how an optional surface stays off
+    // instead of failing the whole plugin.
+    inject(names, callback) {
+      const present = names.every(name => name === 'locale' || name === 'slots' || services[name] !== undefined)
+      if (!present) return () => {}
+      const scope = Object.create(ctx)
+      for (const name of names) {
+        Object.defineProperty(scope, name, {
+          get() {
+            if (name === 'locale') return ctx.locale
+            if (name === 'slots') return ctx.slots
+            return services[name]
+          },
+        })
+      }
+      callback(scope)
+      return () => {}
     },
   }
   moduleExports.apply(ctx)
