@@ -44,8 +44,13 @@ test('the shipped catalog is valid and names the renovation port', async () => {
   assert.equal(reno.webNative, true)
   const spec = installSpec(reno, { baseDir: path.dirname(INDEX_FILE) })
   assert.ok(path.isAbsolute(spec))
-  // The sibling package the catalog points at has to exist in this repository.
-  await assert.doesNotReject(readFile(path.join(spec, 'package.json'), 'utf8'))
+  // The sibling package the catalog points at has to exist in this repository,
+  // and its manifest version has to be the one the catalog pins: the install
+  // passes `expected: { name, version }`, so a drifted catalog would fail every
+  // install instead of saying so here.
+  const manifest = JSON.parse(await readFile(path.join(spec, 'package.json'), 'utf8'))
+  assert.equal(manifest.name, reno.name)
+  assert.equal(manifest.version, reno.version)
 })
 
 test('a local path resolves against the catalog directory, not the process cwd', () => {
