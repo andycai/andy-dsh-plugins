@@ -1,6 +1,0 @@
-# Host half of the renovation workbench. The row serves the vendored business
-# page under an authenticated route; the client half registers the workbench
-# with the Worktable frame and renders the page in a sandboxed frame.
-- insert:
-    - id: nx-worktable-reno
-      name: dsh-nx-worktable-reno

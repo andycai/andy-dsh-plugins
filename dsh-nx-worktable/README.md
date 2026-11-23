@@ -39,8 +39,13 @@ The market reads `workbench-index.json`, which ships with this bundle in DSH's
 plugin-market index format (format 1), so an index authored here is also
 readable by anything else that understands that format. Each entry is either a
 local directory on this machine (`source.type: "local"`, resolved against the
-catalog file, which is how the sibling renovation package stays correct when the
-repository moves) or a published package (`source.type: "registry"`).
+catalog file, so a sibling package stays correct when the repository moves) or a
+published package (`source.type: "registry"`).
+
+**This build ships no entries.** A workbench is business software: the frame is
+useful without one, and shipping a ported Desktop panel as "the example" taught
+the wrong lesson about what a Web workbench is. The market's empty state points
+at **Make a workbench**, and a catalog URL lists whatever you publish.
 
 Two properties are deliberate:
 
@@ -121,9 +126,9 @@ this frame:
 | `patch-missing`, `manifest-*` | the Host never loads the row, or the browser never loads the half |
 
 The check reads the package on disk: it installs nothing, activates nothing, and
-writes nothing. Errors block use; warnings do not. Both this bundle's own
-template and the renovation port pass it, which is what keeps the rules honest —
-the test suite fails if either stops passing.
+writes nothing. Errors block use; warnings do not. Its own template and the frame
+itself pass it, which is what keeps the rules honest — the test suite fails if
+either stops passing.
 
 ## When a workbench does not appear
 
@@ -157,13 +162,18 @@ A `customFrame: true` workbench owns its body: the frame keeps only its header
 (and a collapsed conversation list behind a header button), and the panel fills
 everything below it. That is the slot a real business app needs.
 
-## Workbenches you can install
+## Workbenches
 
-- [`../dsh-nx-worktable-reno`](../dsh-nx-worktable-reno) — a Renovation
-  workbench ported from the DSH Desktop market
-  (`cinderzhan/dsh-zhuangxiu-workbench`, MIT): construction progress, shared
-  tasks, budget detail and an inspiration wall. It is the live proof of this
-  registration contract.
+There is no example workbench in this repository. The **template** is the
+example: `templates/workbench/` is a runnable package that registers one
+workbench and passes its own test, and **Make a workbench** generates one into a
+directory you choose.
+
+A ported Desktop panel is not a Web workbench. Such a page is a complete
+application with its own light theme, its own sidebar and a min-width near
+1400px; inside this frame it shows two headers, two navigations and a horizontal
+scrollbar, and it re-parses hundreds of kilobytes every time the slot remounts.
+The frame supports it (`frame: 'none'`), but it is not the shape to imitate.
 
 ## Register a workbench
 

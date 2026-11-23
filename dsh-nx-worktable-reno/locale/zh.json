@@ -1,8 +1,0 @@
-{
-  "meta": {
-    "title": "装修工作台",
-    "description": "装到「工作台」框架里的装修业务：施工进度、统一待办、预算明细与灵感墙，移植自 cinderzhan/dsh-zhuangxiu-workbench（MIT）。可以整页打开，也可以在框架里于会话旁打开。业务数据保存在本机浏览器，页面自带的「数据备份」支持导出 CSV / JSON。"
-  },
-  "title": "装修工作台",
-  "panelTitle": "装修规划"
-}

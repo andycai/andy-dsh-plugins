@@ -34,23 +34,29 @@ function catalogDocument(overrides = {}) {
   }
 }
 
-test('the shipped catalog is valid and names the renovation port', async () => {
+test('the shipped catalog is valid and currently ships no entries', async () => {
   const catalog = await readCatalog(INDEX_FILE)
   assert.equal(catalog.format, 1)
-  assert.ok(catalog.plugins.length >= 1)
-  const reno = catalog.plugins.find(entry => entry.name === 'dsh-nx-worktable-reno')
-  assert.ok(reno !== undefined, 'the renovation workbench is listed')
-  assert.equal(reno.source.type, 'local')
-  assert.equal(reno.webNative, true)
-  const spec = installSpec(reno, { baseDir: path.dirname(INDEX_FILE) })
-  assert.ok(path.isAbsolute(spec))
-  // The sibling package the catalog points at has to exist in this repository,
-  // and its manifest version has to be the one the catalog pins: the install
-  // passes `expected: { name, version }`, so a drifted catalog would fail every
-  // install instead of saying so here.
-  const manifest = JSON.parse(await readFile(path.join(spec, 'package.json'), 'utf8'))
-  assert.equal(manifest.name, reno.name)
-  assert.equal(manifest.version, reno.version)
+  // This build ships the frame and the template, not a workbench: a published
+  // Desktop panel is not a Web workbench, and shipping one as an example only
+  // taught the wrong lesson. Entries come from a catalog URL or an author.
+  assert.deepEqual(catalog.plugins, [])
+})
+
+test('every local entry a catalog names matches the package it points at', async () => {
+  // Vacuous while the shipped catalog is empty, and the guard that matters the
+  // moment an entry is added back: the install pins `expected: { name, version }`,
+  // so a catalog drifting from the sibling manifest would fail every install with
+  // an error that says nothing about the cause.
+  const catalog = await readCatalog(INDEX_FILE)
+  for (const entry of catalog.plugins) {
+    if (entry.source.type !== 'local') continue
+    const dir = installSpec(entry, { baseDir: path.dirname(INDEX_FILE) })
+    const manifest = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'))
+    assert.equal(manifest.name, entry.name, entry.name)
+    assert.equal(manifest.version, entry.version, entry.name)
+    assert.equal(manifest.dsh?.bundle?.patch !== undefined, true, `${entry.name} declares a bundle`)
+  }
 })
 
 test('a local path resolves against the catalog directory, not the process cwd', () => {

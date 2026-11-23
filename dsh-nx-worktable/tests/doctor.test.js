@@ -88,8 +88,10 @@ test('the template this bundle ships passes its own check', async () => {
   assert.deepEqual(report.findings, [])
 })
 
-test('the real renovation package passes', async () => {
-  const report = await checkWorkbench(path.join(BUNDLE_DIR, '..', 'dsh-nx-worktable-reno'))
+test('the frame itself passes', async () => {
+  // A real, non-trivial package rather than a fixture: it declares three
+  // services, provides one of its own, and ships both locales.
+  const report = await checkWorkbench(BUNDLE_DIR)
   assert.equal(report.ok, true, JSON.stringify(report.findings))
 })
 

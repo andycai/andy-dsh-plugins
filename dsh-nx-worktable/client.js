@@ -103,7 +103,8 @@ window.__ModuleLoader__.load({
       viewMarket: '市场',
       viewInstalled: '已安装',
       marketTitle: '工作台市场',
-      marketEmpty: '这个版本没有内置任何工作台条目。',
+      marketEmpty: '这个版本没有内置任何工作台条目，也可以添加目录地址来列出已发布的工作台。',
+      marketEmptyHint: '最快的办法是生成一个：模板已经包含可运行的工作台骨架。',
       marketUnavailable: '当前环境没有插件管理器，无法从这里安装工作台。',
       marketInstalled: '已安装 v{version}',
       marketInstall: '安装',
@@ -226,7 +227,8 @@ window.__ModuleLoader__.load({
       viewMarket: 'Market',
       viewInstalled: 'Installed',
       marketTitle: 'Workbench market',
-      marketEmpty: 'This build ships no workbench entries.',
+      marketEmpty: 'This build ships no workbench entries. A catalog URL can list published ones.',
+      marketEmptyHint: 'The quickest way is to generate one: the template is a runnable skeleton.',
       marketUnavailable: 'This environment has no plugin manager, so nothing can be installed from here.',
       marketInstalled: 'Installed v{version}',
       marketInstall: 'Install',
@@ -1138,7 +1140,7 @@ window.__ModuleLoader__.load({
      * shows its own progress and outcome. A change that needs a restart says so;
      * it never claims to be live when the Host said `restart-required`.
      */
-    function MarketView({ t, service, onAdd, addedIds, onNotice }) {
+    function MarketView({ t, service, onAdd, addedIds, onNotice, onAuthor }) {
       const view = useWorktables(service)
       const catalog = service.catalog
       const [busy, setBusy] = useState(null)
@@ -1240,7 +1242,16 @@ window.__ModuleLoader__.load({
             }, t('marketBuildApprove')),
           ),
         catalog.entries.length === 0
-          ? h('section', { className: 'nxw-card' }, h('p', { className: 'nxw-muted' }, t('marketEmpty')))
+          ? h('section', { className: 'nxw-card' },
+            h('p', { className: 'nxw-muted' }, t('marketEmpty')),
+            h('p', { className: 'nxw-muted nxw-small' }, t('marketEmptyHint')),
+            h('div', { className: 'nxw-actions' },
+              h('button', {
+                type: 'button', className: 'nxw-btn nxw-btn-primary',
+                onClick: () => onAuthor?.(),
+              }, t('authorTitle')),
+            ),
+          )
           : h('section', { className: 'nxw-card' },
             h('div', { className: 'nxw-card-head' },
               h('h2', { className: 'nxw-card-title' }, t('marketTitle')),
@@ -1705,6 +1716,7 @@ window.__ModuleLoader__.load({
               choosePane('workbench')
             }),
             onNotice: notify,
+            onAuthor: () => choosePane('author'),
           })
           : pane === 'installed'
             ? h(InstalledView, { t, service })
@@ -1815,15 +1827,22 @@ window.__ModuleLoader__.load({
         if (state === null) return loading()
         // A frame with no workbench plugin at all is a different state from
         // "registered but not added", and the copy has to say which one this is.
+        //
+        // The notices belong here most of all: "I installed a workbench and
+        // nothing appeared" usually means a plugin that failed to register, and
+        // this is the state that has to explain it rather than hide it.
         if (view.providers.length === 0) {
-          return h('div', { className: 'nxw-center' },
-            h('div', { className: 'nxw-center-card' },
-              h('h1', { className: 'nxw-title' }, t('emptyTitle')),
-              h('p', { className: 'nxw-muted' }, t('emptyBody')),
-              h('p', { className: 'nxw-muted nxw-small' }, t('emptyHint')),
-              h('div', { className: 'nxw-actions' },
-                h('button', { type: 'button', className: 'nxw-btn nxw-btn-primary', onClick: () => choosePane('market') }, t('viewMarket')),
-                h('button', { type: 'button', className: 'nxw-btn', onClick: () => choosePane('author') }, t('authorTitle')),
+          return h('div', { className: 'nxw-scroll' },
+            h('div', { className: 'nxw-inner' },
+              pageNotices(),
+              h('section', { className: 'nxw-banner' },
+                h('h2', { className: 'nxw-banner-title' }, t('emptyTitle')),
+                h('p', { className: 'nxw-muted' }, t('emptyBody')),
+                h('p', { className: 'nxw-muted nxw-small' }, t('emptyHint')),
+                h('div', { className: 'nxw-actions' },
+                  h('button', { type: 'button', className: 'nxw-btn nxw-btn-primary', onClick: () => choosePane('market') }, t('viewMarket')),
+                  h('button', { type: 'button', className: 'nxw-btn', onClick: () => choosePane('author') }, t('authorTitle')),
+                ),
               ),
             ),
           )

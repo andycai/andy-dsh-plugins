@@ -1,8 +1,0 @@
-{
-  "meta": {
-    "title": "Renovation workbench",
-    "description": "A workbench for the Worktable frame: construction progress, shared tasks, budget detail and an inspiration wall, ported from cinderzhan/dsh-zhuangxiu-workbench (MIT). Open it full page, or beside a conversation from the frame. Its business data stays in this device's browser storage and exports to CSV/JSON from the page's own backup section."
-  },
-  "title": "Renovation workbench",
-  "panelTitle": "Renovation plan"
-}

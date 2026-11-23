@@ -245,10 +245,16 @@ check('page (loading)', h(byName('main').component, pageProps()), [['正在读�
 /* 2. A frame with no workbench plugin at all. */
 served = stateWith()
 await service.load()
+// The no-plugin state has to surface a refusal, because "I installed a
+// workbench and it never appeared" lands here.
+try { service.register({ id: 'bad id', title: 'Broken' }, () => null) } catch {}
 check('page (no provider)', h(byName('main').component, pageProps()), [
+  ['1 个工作台有问题', true],
   ['还没有可用的工作台', true],
   ['工作台由插件注册', true],
 ])
+// Clear it so the later surfaces are not all rendered with a warning banner.
+service.clearDiagnostic('bad id')
 
 /* 3. Registered but not added: the add list names them. */
 const disposeDemo = service.register({ id: WS, title: '演示工作台', description: '演示用', icon: 'book' }, ({ workbench }) => h('div', { className: 'demo-body' }, `DEMO:${workbench.id}`))

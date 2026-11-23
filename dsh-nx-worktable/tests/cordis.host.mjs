@@ -15,9 +15,13 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import http from 'node:http'
 import { tmpdir } from 'node:os'
-import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import * as plugin from '../index.js'
+
+/** The workbench template, the one package this build ships as a package. */
+const TEMPLATE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'workbench')
 
 const args = process.argv.slice(2)
 const index = args.findIndex(arg => arg === '--cordis')
@@ -127,21 +131,34 @@ console.log('cordis.host: with a plugin manager')
     JSON.stringify(bundles.body).slice(0, 120))
 
   const catalog = await http_.json('/catalog')
-  expect('the shipped catalog is listed', catalog.status === 200 && catalog.body.catalog.entries.length === 1,
+  expect('the shipped catalog is served', catalog.status === 200 && Array.isArray(catalog.body.catalog?.entries),
     JSON.stringify(catalog.body).slice(0, 120))
+  expect('it reports the manager, so the page can offer installs',
+    catalog.body.catalog.manager === true, JSON.stringify(catalog.body.catalog?.manager))
 
-  // Installation is driven by the catalog, not by the bundle list: only an
-  // entry the shipped catalog names can be installed.
-  const install = await http_.json('/market/install', {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'dsh-nx-worktable-reno' }),
-  })
-  expect('a restart-required install is reported as such',
-    install.body.result?.change?.application === 'restart-required', JSON.stringify(install.body).slice(0, 120))
-
+  // The shipped catalog names no entries, so installation is asked for
+  // something it cannot know: the route must refuse by name rather than pass an
+  // arbitrary spec to the manager.
   const refused = await http_.json('/market/install', {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'nope' }),
   })
   expect('an entry the catalog does not list is refused as 404', refused.status === 404, String(refused.status))
+  expect('and the refusal names the code', refused.body.error?.code === 'not-in-catalog', JSON.stringify(refused.body))
+
+  // A package the user points at is a different route, and the one that still
+  // reaches the manager with the shipped catalog empty.
+  const authored = await http_.json('/author/install', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dir: TEMPLATE_DIR }),
+  })
+  expect('a directory the user picks can be installed', authored.status === 200, JSON.stringify(authored.body).slice(0, 140))
+  expect('and its outcome is reported', authored.body.result?.change?.application === 'restart-required',
+    JSON.stringify(authored.body).slice(0, 140))
+
+  const checked = await http_.json('/author/check', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dir: TEMPLATE_DIR }),
+  })
+  expect('the template this build ships passes its own check', checked.body.result?.ok === true,
+    JSON.stringify(checked.body).slice(0, 200))
 
   http_.close()
   await composition.stop()

@@ -587,6 +587,24 @@ await click(buttonByText('添加到侧栏'))
 expect('adding from the market returns to the workbench view',
   text().includes('DEMO:demo.workbench'), text().slice(0, 200))
 
+// An empty catalog must not be a dead end: this build ships no entries, so the
+// market's only useful action is the one that creates a package.
+servedCatalog = { ...servedCatalog, entries: [] }
+await act(async () => { await service.loadCatalog() })
+await click(buttonByText('市场'))
+expect('an empty catalog says so', text().includes('没有内置任何工作台条目'), text().slice(0, 200))
+expect('and offers to make one', buttonByText('做一个工作台') !== undefined, text().slice(0, 200))
+await click(buttonByText('做一个工作台'))
+expect('which opens the authoring view', text().includes('新建工作台包'), text().slice(0, 200))
+servedCatalog = {
+  ...servedCatalog,
+  entries: [{
+    name: 'demo.workbench', title: '演示工作台', description: '做演示', version: '1.2.0',
+    webNative: true, source: 'local', installable: true, installed: false,
+  }],
+}
+await act(async () => { await service.loadCatalog() })
+
 // The empty state must offer a way out: with no plugin registered, the market
 // and the authoring view are the only places a workbench can come from.
 disposeFrame()
