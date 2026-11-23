@@ -42,6 +42,18 @@ layouts onto the surfaces a plugin may use:
 
 Both render the same `Panel`, so a workbench never needs to know where it runs.
 
+A `customFrame: true` workbench owns its body: the frame keeps only its header
+(and a collapsed conversation list behind a header button), and the panel fills
+everything below it. That is the slot a real business app needs.
+
+## Workbenches you can install
+
+- [`../dsh-nx-worktable-reno`](../dsh-nx-worktable-reno) — a Renovation
+  workbench ported from the DSH Desktop market
+  (`cinderzhan/dsh-zhuangxiu-workbench`, MIT): construction progress, shared
+  tasks, budget detail and an inspiration wall. It is the live proof of this
+  registration contract.
+
 ## Register a workbench
 
 ```js
@@ -126,13 +138,15 @@ per-workbench state is validated against the previous document.
 ## Verify
 
 ```sh
-npm test                          # store, HTTP API, client service, end-to-end (39 tests)
+npm test                          # host entry, store, HTTP API, client service, end-to-end (44 tests)
 node tests/render.client.mjs --react <node_modules with react + react-dom>
 node tests/mount.client.mjs --modules <node_modules with react, react-dom and jsdom>
 ```
 
-The second renders every surface — page states, docked tab, row mark — with the
-real React, and checks the panel input contract. The third mounts the page in
+The second renders every surface — page states (including a full-frame
+workbench), docked tab, row mark — with the real React, and checks the panel
+input contract. Both harnesses enforce the plugin's declared `inject` list the
+way Cordis does, so a service read without a declaration fails here. The third mounts the page in
 jsdom and acts like a user: the removal dialog's focus and in-dialog failure, a
 cancelled folder picker, the docked-layout action, and starting a conversation
 through to its one-time claim.
