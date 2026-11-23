@@ -260,18 +260,30 @@ per-workbench state is validated against the previous document.
 ## Verify
 
 ```sh
-npm test                          # host entry, catalog, market, store, HTTP API, client, end-to-end (115 tests)
+npm test                          # store, catalog, market, remote, scaffold, doctor, HTTP API, client, end-to-end (117 tests)
 node tests/render.client.mjs --react <node_modules with react + react-dom>
 node tests/mount.client.mjs --modules <node_modules with react, react-dom and jsdom>
+node tests/cordis.host.mjs --cordis <path to @deepseek-ai/cordis>
 ```
 
 The second renders every surface — page states (including a full-frame
-workbench), docked tab, row mark — with the real React, and checks the panel
-input contract. Both harnesses enforce the plugin's declared `inject` list the
-way Cordis does, so a service read without a declaration fails here. The third mounts the page in
-jsdom and acts like a user: the removal dialog's focus and in-dialog failure, a
-cancelled folder picker, the docked-layout action, and starting a conversation
-through to its one-time claim.
+workbench), the market, installed and authoring views, docked tab, row mark —
+with the real React, and checks the panel input contract. Both browser harnesses
+enforce the plugin's declared `inject` list the way Cordis does, so a service
+read without a declaration fails there. The third mounts the page in jsdom and
+acts like a user: the removal dialog's focus and in-dialog failure, a cancelled
+folder picker, the market's install and its restart-required answer, generating
+a workbench, checking one, and starting a conversation through to its one-time
+claim. The fourth boots the plugin on the real Cordis runtime, which is the only
+harness that can prove the *wiring*: that `ctx.effect` unregisters the route on
+unload, that `ctx.inject` resolves the optional plugin manager, and that a
+missing manager degrades instead of failing activation.
+
+Mounting React before the DOM is a trap rather than a detail: `react-dom` decides
+at load whether it is in a browser, and that decision gates `onChange`. Loaded
+first, a controlled input fires `onInput` and never `onChange`, so every form
+test passes while typing does nothing. `tests/mount.client.mjs` loads React after
+the jsdom globals for that reason.
 
 ## Troubleshooting
 
