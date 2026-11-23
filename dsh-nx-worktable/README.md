@@ -87,6 +87,23 @@ do:
 
 Reads happen in the background and never delay the frame.
 
+## Making a workbench
+
+The **Make a workbench** view turns "I want one of these" into a package:
+
+- it serves `docs/AUTHORING.md` from this bundle, so the contract you read is the
+  one your installed version actually implements (and it works offline);
+- it generates a runnable package from `templates/workbench/` into a directory
+  chosen through the Host's own picker — the destination is never guessed, and
+  an occupied directory is refused rather than written into;
+- it installs that directory through `pluginManager.installBundle`, the same
+  path a published package takes, so an author tests what a user will get.
+
+The generated package passes its own test: it registers one workbench under its
+package name and its panel renders with the props the frame passes.
+
+Nothing is uploaded anywhere, and the template ships no network code.
+
 ## When a workbench does not appear
 
 A plugin that fails in its own `apply` leaves no trace in the Host's plugin
@@ -222,7 +239,7 @@ per-workbench state is validated against the previous document.
 ## Verify
 
 ```sh
-npm test                          # host entry, catalog, market, store, HTTP API, client, end-to-end (85 tests)
+npm test                          # host entry, catalog, market, store, HTTP API, client, end-to-end (99 tests)
 node tests/render.client.mjs --react <node_modules with react + react-dom>
 node tests/mount.client.mjs --modules <node_modules with react, react-dom and jsdom>
 ```

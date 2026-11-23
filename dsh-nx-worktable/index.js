@@ -19,6 +19,7 @@ import { createBundleReader } from './lib/bundles.js'
 import { readCatalog } from './lib/catalog.js'
 import { createMarket } from './lib/market.js'
 import { readRemoteCatalogs, readSources } from './lib/remote.js'
+import { createAuthoring } from './lib/authoring.js'
 
 /** Stable Cordis plugin name. */
 export const name = 'nx-worktable'
@@ -95,6 +96,7 @@ export async function apply(ctx, config) {
   const api = createApi({
     store,
     logger,
+    authoring: createAuthoring({ baseDir: here, manager: () => manager, logger }),
     // Resolved per request so the reader follows the manager appearing or going
     // away without rebuilding the route.
     bundles: () => createBundleReader(manager)(),

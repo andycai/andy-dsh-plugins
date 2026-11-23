@@ -247,3 +247,74 @@ test('the market routes validate their payload and method', async t => {
   assert.equal((await call(runtime.base, '/catalog', { method: 'POST', body: {} })).status, 405)
   assert.equal((await call(runtime.base, '/market/install')).status, 405)
 })
+
+test('the authoring routes serve the guide and reach the authoring surface', async t => {
+  const created = []
+  const installed = []
+  const authoring = {
+    async document(name) {
+      return name === 'authoring' ? { body: '# Guide\n', type: 'text/markdown; charset=utf-8' } : undefined
+    },
+    async create(input) {
+      created.push(input)
+      return { dir: input.targetDir, files: ['client.js'], name: input.name }
+    },
+    async install(dir, options) {
+      installed.push({ dir, options })
+      return { dir, change: { application: 'applied', stage: 'install', changed: true, target: dir } }
+    },
+  }
+  const runtime = await makeRuntime({ api: { authoring } })
+  t.after(runtime.cleanup)
+
+  const guide = await fetch(`${runtime.base}/docs/authoring`)
+  assert.equal(guide.status, 200)
+  assert.match(guide.headers.get('content-type'), /markdown/u)
+  assert.equal(await guide.text(), '# Guide\n')
+  assert.equal((await call(runtime.base, '/docs/nope')).status, 404)
+
+  const create = await call(runtime.base, '/author/create', {
+    method: 'POST',
+    body: { targetDir: '/tmp/made', name: 'made', title: 'Made' },
+  })
+  assert.equal(create.status, 200)
+  assert.equal(create.value.result.dir, '/tmp/made')
+  assert.deepEqual(created, [{ targetDir: '/tmp/made', name: 'made', title: 'Made' }])
+
+  const install = await call(runtime.base, '/author/install', {
+    method: 'POST',
+    body: { dir: '/tmp/made', approvedBuilds: ['esbuild', 5] },
+  })
+  assert.equal(install.status, 200)
+  assert.deepEqual(installed, [{ dir: '/tmp/made', options: { approvedBuilds: ['esbuild'] } }])
+})
+
+test('the authoring routes validate their payload and method', async t => {
+  const authoring = {
+    async document() { return { body: '', type: 'text/plain' } },
+    async create() { return {} },
+    async install() { return {} },
+  }
+  const runtime = await makeRuntime({ api: { authoring } })
+  t.after(runtime.cleanup)
+
+  const missing = await call(runtime.base, '/author/install', { method: 'POST', body: {} })
+  assert.equal(missing.status, 400)
+  assert.equal(missing.value.error.code, 'invalid-field')
+  assert.equal((await call(runtime.base, '/author/create')).status, 405)
+  assert.equal((await call(runtime.base, '/docs/authoring', { method: 'POST', body: {} })).status, 405)
+})
+
+test('without an authoring surface the routes say so', async t => {
+  const runtime = await makeRuntime()
+  t.after(runtime.cleanup)
+  for (const [path, init] of [
+    ['/docs/authoring', {}],
+    ['/author/create', { method: 'POST', body: {} }],
+    ['/author/install', { method: 'POST', body: {} }],
+  ]) {
+    const res = await call(runtime.base, path, init)
+    assert.equal(res.status, 503, path)
+    assert.equal(res.value.error.code, 'no-authoring', path)
+  }
+})

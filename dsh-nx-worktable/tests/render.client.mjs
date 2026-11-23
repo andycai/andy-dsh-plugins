@@ -380,6 +380,20 @@ check('page (installed view)', h(byName('main').component, {
   ['v1.2.0', true],
 ])
 
+/* 7d. The authoring view offers the guide, a form, and a picker. */
+served = ADDED
+await service.load()
+check('page (author view)', h(byName('main').component, {
+  ...pageProps(),
+  initialPane: 'author',
+}), [
+  ['做一个工作台', true],
+  ['阅读开发规范', true],
+  ['包名', true],
+  ['选择保存位置', true],
+  ['生成包', true],
+])
+
 /* 8. A provider that unregisters while added leaves an honest page. */
 disposeDemo()
 disposeOther()

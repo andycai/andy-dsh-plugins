@@ -19,7 +19,9 @@
     "locale/*.json",
     "icon.svg",
     "README.md",
-    "workbench-index.json"
+    "workbench-index.json",
+    "docs",
+    "templates"
   ],
   "dsh": {
     "bundle": {

@@ -128,6 +128,27 @@ window.__ModuleLoader__.load({
       installedTitle: '已安装的工作台',
       installedEmpty: '还没有安装任何工作台。去市场看看。',
       installedGoMarket: '去市场',
+      authorTitle: '做一个工作台',
+      authorBody: '生成一个可运行的工作台包，然后在本地安装试用；满意后再上架。整个过程不会上传任何代码。',
+      authorGuide: '阅读开发规范',
+      authorGuideHide: '收起规范',
+      authorGuideLoading: '正在读取规范…',
+      authorNew: '新建工作台包',
+      authorName: '包名',
+      authorNameHint: '小写字母与连字符，例如 my-workbench',
+      authorTitleField: '名称',
+      authorDescField: '说明（可选）',
+      authorPickDir: '选择保存位置…',
+      authorCreate: '生成包',
+      authorCreating: '正在生成…',
+      authorCreated: '已生成到 {dir}，下一步可在本地安装。',
+      authorInstall: '安装这个目录',
+      authorInstalling: '正在安装…',
+      authorInstalled: '已安装并启用。回到「我的工作台」添加它。',
+      authorNeedDir: '请先选择保存位置。',
+      authorPickCancelled: '未选择位置，没有生成任何文件。',
+      authorExists: '该位置已经存在文件，请换一个空目录或新文件夹。',
+      authorNotWorkbench: '这个目录不是工作台包（缺少 package.json 里的 dsh.bundle.patch）。',
       installUnknown: '暂时无法确认安装结果，请刷新后查看已安装列表。',
       diagnosticsTitle: '{n} 个工作台有问题',
       diagnosticsBody: '注册或渲染失败的工作台不会出现在侧栏切换里。把下面的原因交给开发助手即可定位。',
@@ -222,6 +243,27 @@ window.__ModuleLoader__.load({
       installedTitle: 'Installed workbenches',
       installedEmpty: 'No workbench is installed yet. Visit the market.',
       installedGoMarket: 'Go to the market',
+      authorTitle: 'Make a workbench',
+      authorBody: 'Generate a runnable workbench package, install it locally to try it, and publish it once you are happy. Nothing is uploaded.',
+      authorGuide: 'Read the authoring guide',
+      authorGuideHide: 'Hide the guide',
+      authorGuideLoading: 'Loading the guide…',
+      authorNew: 'New workbench package',
+      authorName: 'Package name',
+      authorNameHint: 'Lowercase letters and hyphens, such as my-workbench',
+      authorTitleField: 'Title',
+      authorDescField: 'Description (optional)',
+      authorPickDir: 'Choose where to save…',
+      authorCreate: 'Generate package',
+      authorCreating: 'Generating…',
+      authorCreated: 'Created in {dir}. You can install it locally next.',
+      authorInstall: 'Install this folder',
+      authorInstalling: 'Installing…',
+      authorInstalled: 'Installed and enabled. Add it from My workbenches.',
+      authorNeedDir: 'Choose where to save it first.',
+      authorPickCancelled: 'No location was chosen, so nothing was created.',
+      authorExists: 'That location already has files. Choose an empty folder or a new one.',
+      authorNotWorkbench: 'That folder is not a workbench package: its package.json has no dsh.bundle.patch.',
       installUnknown: 'The installation result is unconfirmed. Refresh and check Installed.',
       diagnosticsTitle: '{n} workbench problem(s)',
       diagnosticsBody: 'A workbench that failed to register or render is missing from the sidebar switcher. Hand the reasons below to your development assistant.',
@@ -583,6 +625,24 @@ window.__ModuleLoader__.load({
         removeBundle(name) {
           return mutate('/market/remove', { method: 'POST', body: { name } })
         },
+        /** Read the authoring guide this build ships. */
+        async readGuide() {
+          const response = await fetch(new URL(`${API}/docs/authoring`, document.baseURI).href, {
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: { accept: 'text/markdown' },
+          })
+          if (!response.ok) throw new Error(`HTTP ${String(response.status)}`)
+          return await response.text()
+        },
+        /** Create a workbench package in a directory the user picked. */
+        createWorkbench(input) {
+          return mutate('/author/create', { method: 'POST', body: input })
+        },
+        /** Install a workbench package from a directory the user picked. */
+        installFromDirectory(dir, options) {
+          return mutate('/author/install', { method: 'POST', body: { dir, ...(options ?? {}) } })
+        },
         subscribe(listener) {
           listeners.add(listener)
           return () => { listeners.delete(listener) }
@@ -897,6 +957,7 @@ window.__ModuleLoader__.load({
         { id: 'workbench', label: t('viewWorkspaces') },
         { id: 'market', label: t('viewMarket') },
         { id: 'installed', label: t('viewInstalled') },
+        { id: 'author', label: t('authorTitle') },
       ]
       return h('nav', { className: 'nxw-rail', 'aria-label': t('switcher') },
         h('div', { className: 'nxw-rail-head' },
@@ -1243,6 +1304,170 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Making a workbench: read the guide, generate a package into a directory the
+     * user picks, then install that directory to try it.
+     *
+     * Creating files is a real side effect, so nothing happens until the user
+     * chooses a location through the Host's own picker, and an occupied
+     * directory is refused instead of written into.
+     */
+    function AuthorView({ t, service, nav, onNotice }) {
+      const view = useWorktables(service)
+      const [name, setName] = useState('')
+      const [title, setTitle] = useState('')
+      const [description, setDescription] = useState('')
+      const [targetDir, setTargetDir] = useState(null)
+      const [created, setCreated] = useState(null)
+      const [busy, setBusy] = useState(null)
+      const [failure, setFailure] = useState(null)
+      const [guide, setGuide] = useState(null)
+      const [showGuide, setShowGuide] = useState(false)
+      const [notice, setNoticeLocal] = useState(null)
+
+      const pick = useCallback(async () => {
+        setFailure(null)
+        setNoticeLocal(null)
+        const picked = await nav.pickDirectory()
+        if (picked === null || picked === undefined) {
+          setNoticeLocal(t('authorPickCancelled'))
+          return
+        }
+        setTargetDir(picked)
+      }, [nav, t])
+
+      const create = useCallback(async () => {
+        if (targetDir === null) {
+          setFailure(t('authorNeedDir'))
+          return
+        }
+        setBusy('create')
+        setFailure(null)
+        setCreated(null)
+        try {
+          const value = await service.createWorkbench({ targetDir, name, title, description })
+          setCreated(value.result?.dir ?? targetDir)
+          setNoticeLocal(t('authorCreated', { dir: value.result?.dir ?? targetDir }))
+        } catch (error) {
+          setFailure(error?.code === 'target-exists' ? t('authorExists') : errorText(t, error))
+        } finally {
+          setBusy(null)
+        }
+      }, [description, name, service, t, targetDir, title])
+
+      const install = useCallback(async () => {
+        if (created === null) return
+        setBusy('install')
+        setFailure(null)
+        try {
+          const value = await service.installFromDirectory(created)
+          await service.loadBundles()
+          await service.loadCatalog()
+          const application = value.result?.change?.application
+          if (application === 'applied') {
+            setNoticeLocal(t('authorInstalled'))
+            onNotice?.('ok', t('authorInstalled'))
+          } else if (application === 'restart-required') {
+            setNoticeLocal(t('marketNeedRestart'))
+          } else {
+            setFailure(t('marketFailed'))
+          }
+        } catch (error) {
+          setFailure(error?.code === 'not-a-workbench' ? t('authorNotWorkbench') : errorText(t, error))
+        } finally {
+          setBusy(null)
+        }
+      }, [created, onNotice, service, t])
+
+      const toggleGuide = useCallback(async () => {
+        if (showGuide) {
+          setShowGuide(false)
+          return
+        }
+        setShowGuide(true)
+        if (guide !== null) return
+        try {
+          setGuide(await service.readGuide())
+        } catch (error) {
+          setFailure(errorText(t, error))
+        }
+      }, [guide, service, showGuide, t])
+
+      return h('div', { className: 'nxw-inner' },
+        h('header', { className: 'nxw-head' },
+          h('div', { className: 'nxw-head-main' },
+            h('h2', { className: 'nxw-title' }, t('authorTitle')),
+            h('p', { className: 'nxw-sub' }, t('authorBody')),
+          ),
+          h('div', { className: 'nxw-actions' },
+            h('button', {
+              type: 'button', className: 'nxw-btn',
+              'aria-expanded': showGuide ? 'true' : 'false',
+              onClick: () => void toggleGuide(),
+            }, showGuide ? t('authorGuideHide') : t('authorGuide')),
+          ),
+        ),
+        failure === null ? null : h('p', { className: 'nxw-error', role: 'alert' }, failure),
+        notice === null ? null : h('p', { className: 'nxw-note', role: 'status' }, notice),
+        showGuide
+          ? h('section', { className: 'nxw-card' },
+            guide === null
+              ? h('p', { className: 'nxw-muted' }, t('authorGuideLoading'))
+              : h('pre', {
+                className: 'nxw-guide',
+                style: { margin: 0, whiteSpace: 'pre-wrap', font: 'inherit', fontSize: '12.5px', lineHeight: 1.6 },
+              }, guide),
+          )
+          : null,
+        h('section', { className: 'nxw-card' },
+          h('div', { className: 'nxw-card-head' }, h('h2', { className: 'nxw-card-title' }, t('authorNew'))),
+          h('label', { className: 'nxw-field' },
+            h('span', { className: 'nxw-label' }, t('authorName')),
+            h('input', {
+              className: 'nxw-input', value: name, placeholder: 'my-workbench', maxLength: 120,
+              onChange: event => setName(event.target.value),
+            }),
+            h('span', { className: 'nxw-muted nxw-small' }, t('authorNameHint')),
+          ),
+          h('label', { className: 'nxw-field' },
+            h('span', { className: 'nxw-label' }, t('authorTitleField')),
+            h('input', {
+              className: 'nxw-input', value: title, maxLength: 60,
+              onChange: event => setTitle(event.target.value),
+            }),
+          ),
+          h('label', { className: 'nxw-field' },
+            h('span', { className: 'nxw-label' }, t('authorDescField')),
+            h('input', {
+              className: 'nxw-input', value: description, maxLength: 280,
+              onChange: event => setDescription(event.target.value),
+            }),
+          ),
+          h('div', { className: 'nxw-actions' },
+            h('button', { type: 'button', className: 'nxw-btn', disabled: busy !== null, onClick: () => void pick() },
+              t('authorPickDir')),
+            targetDir === null
+              ? null
+              : h('span', { className: 'nxw-muted nxw-small', style: { wordBreak: 'break-all' } }, targetDir),
+          ),
+          h('div', { className: 'nxw-actions' },
+            h('button', {
+              type: 'button', className: 'nxw-btn nxw-btn-primary',
+              disabled: busy !== null || name.trim() === '' || title.trim() === '' || targetDir === null,
+              onClick: () => void create(),
+            }, busy === 'create' ? t('authorCreating') : t('authorCreate')),
+            created === null
+              ? null
+              : h('button', {
+                type: 'button', className: 'nxw-btn', disabled: busy !== null,
+                onClick: () => void install(),
+              }, busy === 'install' ? t('authorInstalling') : t('authorInstall')),
+          ),
+        ),
+        view.failure === null ? null : h('p', { className: 'nxw-error' }, view.failure),
+      )
+    }
+
+    /**
      * The main-panel page: the business full page. It works with no
      * conversation, and offering the docked layout is an explicit action.
      */
@@ -1499,7 +1724,9 @@ window.__ModuleLoader__.load({
                   onAdd: id => void run(() => service.add(id)),
                   onNotice: notify,
                 })
-                : h(InstalledView, { t, service }),
+                : pane === 'installed'
+                  ? h(InstalledView, { t, service })
+                  : h(AuthorView, { t, service, nav, onNotice: notify }),
             ),
           ),
         )
@@ -1710,6 +1937,12 @@ window.__ModuleLoader__.load({
             } catch {
               return false
             }
+          },
+          /** The Host's own directory picker; null when this composition has none. */
+          async pickDirectory() {
+            const ui = ctx.get('uiWorkspace')
+            if (ui === undefined || typeof ui.pickDirectory !== 'function') return null
+            return await ui.pickDirectory()
           },
           workspaces() {
             const ui = ctx.get('uiWorkspace')

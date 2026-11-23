@@ -42,21 +42,34 @@ function requireFromModules(name) {
   throw new Error(`cannot resolve ${name}`)
 }
 
-let modules
+let jsdom
 try {
-  modules = {
-    React: requireFromModules('react'),
-    client: requireFromModules('react-dom/client'),
-    reactDom: requireFromModules('react-dom'),
-    jsdom: requireFromModules('jsdom'),
-  }
+  jsdom = requireFromModules('jsdom')
 } catch (error) {
   console.log(`mount.client: skipped (pass --modules <node_modules with react, react-dom and jsdom>): ${error.message}`)
   process.exit(0)
 }
 
-const { React, client: ReactDomClient, jsdom } = modules
-const act = React.act
+/*
+ * React decides at module load whether it is in a browser (`canUseDOM`), and
+ * that decision gates its `onChange` synthesis: loaded before a `document`
+ * exists, a controlled input reports `onInput` but never `onChange`, which is
+ * what a component listens to. So the DOM comes first and React is required
+ * afterwards — see the load below the globals.
+ */
+let React
+let ReactDomClient
+let act
+function loadReact() {
+  try {
+    React = requireFromModules('react')
+    ReactDomClient = requireFromModules('react-dom/client')
+    act = React.act
+  } catch (error) {
+    console.log(`mount.client: skipped (pass --modules <node_modules with react, react-dom and jsdom>): ${error.message}`)
+    process.exit(0)
+  }
+}
 
 /* ------------------------------------------------------------------ */
 /* A DOM.                                                              */
@@ -81,6 +94,9 @@ globalThis.cancelAnimationFrame = win.cancelAnimationFrame.bind(win)
 Object.defineProperty(globalThis, 'navigator', { value: win.navigator, configurable: true })
 win.IS_REACT_ACT_ENVIRONMENT = true
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
+
+// Only now is React loaded, so its browser detection sees a document.
+loadReact()
 
 /* jsdom has no layout: give offsetParent a value so the focus filter keeps buttons. */
 Object.defineProperty(win.HTMLElement.prototype, 'offsetParent', {
@@ -136,6 +152,9 @@ let installAnswer = {
   result: { name: 'demo.workbench', change: { application: 'applied', stage: 'install', changed: true, target: 'demo.workbench' } },
 }
 
+let createAnswer = { status: 200, body: input => ({ ok: true, result: { dir: input.targetDir, files: ['client.js'], name: input.name } }) }
+let installFromDirAnswer = { ok: true, result: { dir: '/tmp/made', change: { application: 'applied', stage: 'install', changed: true, target: '/tmp/made' } } }
+
 const APPLIED = { ok: true, result: { name: 'demo.workbench', change: { application: 'applied', stage: 'install', changed: true, target: 'demo.workbench' } } }
 let responder = () => ({ status: 200, body: { ok: true, state: served } })
 win.fetch = async (url, init = {}) => {
@@ -145,6 +164,17 @@ win.fetch = async (url, init = {}) => {
   // workbench document.
   if (pathname === '/catalog') {
     return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, catalog: servedCatalog }) }
+  }
+  if (pathname === '/docs/authoring') {
+    return { ok: true, status: 200, text: async () => '# Authoring a workbench\n\nUse ctx.workbenches.' }
+  }
+  if (pathname === '/author/create') {
+    const body = JSON.parse(init.body)
+    const answer = createAnswer
+    return { ok: true, status: answer.status, text: async () => JSON.stringify(answer.body(body)) }
+  }
+  if (pathname === '/author/install') {
+    return { ok: true, status: 200, text: async () => JSON.stringify(installFromDirAnswer) }
   }
   if (pathname === '/market/install' || pathname === '/market/remove') {
     const body = pathname === '/market/install'
@@ -214,7 +244,7 @@ await act(async () => {
         return {
           openSession(id) { opened.push(id) },
           connectWorkspace: async () => 'sess-new-1',
-          pickDirectory: async () => (pickResult === 'cancel' ? null : '/tmp/picked'),
+          pickDirectory: async () => (pickResult === 'cancel' ? null : (pickResult === 'dir' ? '/tmp/chosen-dir' : '/tmp/picked')),
         }
       }
       if (name === 'workspaces') return { create: async input => ({ workspaceId: 'ws-2', path: input.path }) }
@@ -410,6 +440,55 @@ expect('the approval is sent with the retry',
 installAnswer = { ok: true, result: { name: 'demo.workbench', change: { application: 'restart-required', stage: 'install', changed: true, target: 'demo.workbench' } } }
 await click(buttonByText('安装'))
 expect('restart-required is reported as needing a restart', text().includes('需要重启'), text().slice(-200))
+
+/* 6e. Making a workbench: pick a directory, generate, then install it. */
+await click(buttonByText('做一个工作台'))
+expect('the authoring view shows the guide control', buttonByText('阅读开发规范') !== undefined || text().includes('做一个工作台'), text().slice(0, 160))
+
+await click(buttonByText('阅读开发规范'))
+expect('the guide loads from this bundle', text().includes('Authoring a workbench'), text().slice(0, 300))
+
+const nameInput = win.document.querySelector('input[placeholder="my-workbench"]')
+// React remembers each node's last value in a tracker and skips `onChange`
+// when the node already reads that value. Writing the value first, then
+// clearing the tracker, makes React see a change when the input event arrives —
+// the same sequence testing-library uses.
+const setInput = async (element, value) => {
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')?.set
+    setter.call(element, value)
+    element._valueTracker?.setValue('')
+    element.dispatchEvent(new win.Event('input', { bubbles: true }))
+  })
+  await flush()
+}
+await setInput(nameInput, 'my-workbench')
+const titleInputs = [...win.document.querySelectorAll('input')].filter(input => input !== nameInput)
+await setInput(titleInputs[0], 'My workbench')
+
+// Generating needs a chosen directory: the picker is the only way to get one.
+pickResult = 'dir'
+await click(buttonByText('选择保存位置…'))
+expect('the chosen directory is shown', text().includes('/tmp/chosen-dir'), text().slice(0, 400))
+
+await click(buttonByText('生成包'))
+const createRequest = requests.filter(request => request.pathname === '/author/create').at(-1)
+expect('creation names the chosen directory',
+  createRequest !== undefined && JSON.parse(createRequest.init.body).targetDir === '/tmp/chosen-dir',
+  String(createRequest?.init?.body))
+expect('creation reports where it wrote', text().includes('已生成到'), text().slice(0, 400))
+
+await click(buttonByText('安装这个目录'))
+const dirInstall = requests.filter(request => request.pathname === '/author/install').at(-1)
+expect('the generated folder is installed through the manager',
+  dirInstall !== undefined && JSON.parse(dirInstall.init.body).dir === '/tmp/chosen-dir',
+  String(dirInstall?.init?.body))
+
+// An occupied destination is explained, not retried blindly.
+createAnswer = { status: 409, body: () => ({ ok: false, error: { code: 'target-exists', message: 'exists' } }) }
+await click(buttonByText('生成包'))
+expect('an occupied directory is explained', text().includes('已经存在文件'), text().slice(0, 400))
+createAnswer = { status: 200, body: input => ({ ok: true, result: { dir: input.targetDir, files: [], name: input.name } }) }
 
 /* 7. Back on the workbench view, the add list re-adds and activates. */
 served = stateWith({ added: [], active: null })

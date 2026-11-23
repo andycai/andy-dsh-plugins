@@ -79,7 +79,7 @@ function requiredString(body, field) {
  * @param {{ store: import('./store.js').WorktableStore, logger?: { warn: (message: string) => void, error?: (message: string) => void } }} options - dependencies.
  * @returns {{ handle: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<void> }} the API.
  */
-export function createApi({ store, logger, bundles, market }) {
+export function createApi({ store, logger, bundles, market, authoring }) {
   const ok = (res, state) => sendJson(res, 200, { ok: true, state })
 
   async function dispatch(req, res) {
@@ -146,6 +146,49 @@ export function createApi({ store, logger, bundles, market }) {
       if (market === undefined) throw new WorktableError('no-market', 'this build has no catalog', 503)
       const body = await readJson(req)
       sendJson(res, 200, { ok: true, result: await market.remove(requiredString(body, 'name')) })
+      return
+    }
+
+    // GET /docs/:name — the authoring guide, served from this bundle so it
+    // matches the installed version and survives without a network.
+    if (segments.length === 2 && segments[0] === 'docs') {
+      if (method !== 'GET') throw methodNotAllowed('GET')
+      if (authoring === undefined) throw new WorktableError('no-authoring', 'this build has no authoring surface', 503)
+      const document = await authoring.document(segments[1])
+      if (document === undefined) throw new WorktableError('not-found', 'unknown document', 404)
+      const body = Buffer.from(document.body, 'utf8')
+      res.writeHead(200, {
+        'content-type': document.type,
+        'cache-control': 'no-cache',
+        'content-length': String(body.byteLength),
+        'x-content-type-options': 'nosniff',
+      })
+      res.end(body)
+      return
+    }
+
+    // POST /author/create { targetDir, name, title, panelTitle?, description? }
+    // Creates a workbench package; the directory comes from the Host's picker.
+    if (segments.length === 2 && segments[0] === 'author' && segments[1] === 'create') {
+      if (method !== 'POST') throw methodNotAllowed('POST')
+      if (authoring === undefined) throw new WorktableError('no-authoring', 'this build has no authoring surface', 503)
+      sendJson(res, 200, { ok: true, result: await authoring.create(await readJson(req)) })
+      return
+    }
+
+    // POST /author/install { dir, approvedBuilds? } — install a package the user
+    // chose, through the same manager path a published install uses.
+    if (segments.length === 2 && segments[0] === 'author' && segments[1] === 'install') {
+      if (method !== 'POST') throw methodNotAllowed('POST')
+      if (authoring === undefined) throw new WorktableError('no-authoring', 'this build has no authoring surface', 503)
+      const body = await readJson(req)
+      const approved = Array.isArray(body.approvedBuilds)
+        ? body.approvedBuilds.filter(entry => typeof entry === 'string')
+        : undefined
+      sendJson(res, 200, {
+        ok: true,
+        result: await authoring.install(requiredString(body, 'dir'), { approvedBuilds: approved }),
+      })
       return
     }
 

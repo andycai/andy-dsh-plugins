@@ -1,0 +1,5 @@
+# One Host row. A workbench that needs a Host service (HTTP routes, storage)
+# owns it here; a pure-panel workbench can leave `apply` empty.
+- insert:
+    - id: __WORKBENCH_SLUG__
+      name: __WORKBENCH_NAME__
