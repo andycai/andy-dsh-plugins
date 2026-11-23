@@ -105,11 +105,31 @@ const WORKSPACES = { items: [], archivedSessionIds: [], pinnedSessionIds: [], st
 let served = ADDED
 globalThis.document = { baseURI: 'http://127.0.0.1:3080/', activeElement: null }
 Object.defineProperty(globalThis, 'navigator', { value: { language: 'zh-CN' }, configurable: true })
-globalThis.fetch = async () => ({
-  ok: true,
-  status: 200,
-  text: async () => JSON.stringify({ ok: true, state: served }),
-})
+let servedCatalog = {
+  title: '工作台目录',
+  description: '随附的工作台',
+  manager: true,
+  bundlesAvailable: true,
+  entries: [{
+    name: 'demo.workbench', title: '演示工作台', description: '做演示', version: '1.2.0',
+    webNative: true, source: 'local', installable: true, installed: false,
+  }],
+}
+globalThis.fetch = async url => {
+  if (String(url).includes('/catalog')) {
+    return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, catalog: servedCatalog }) }
+  }
+  if (String(url).includes('/bundles')) {
+    return {
+      ok: true, status: 200,
+      text: async () => JSON.stringify({
+        ok: true, available: true,
+        bundles: [{ name: 'demo.workbench', version: '1.2.0', installed: true, enabled: true, removable: true }],
+      }),
+    }
+  }
+  return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, state: served }) }
+}
 
 /* ------------------------------------------------------------------ */
 /* Load the module the way the loader does.                            */
@@ -334,6 +354,31 @@ check('page (diagnostics banner)', h(byName('main').component, pageProps()), [
   ['bad id', false],
 ])
 service.clearDiagnostic('bad id')
+
+/* 7c. The market lists the catalog, and the installed view reconciles it. */
+served = ADDED
+await service.load()
+await service.loadCatalog()
+check('page (market view)', h(byName('main').component, {
+  ...pageProps(),
+  initialPane: 'market',
+}), [
+  ['工作台目录', true],
+  ['演示工作台', true],
+  ['安装', true],
+  ['Web 版', true],
+  ['市场', true],
+  ['已安装', true],
+])
+
+check('page (installed view)', h(byName('main').component, {
+  ...pageProps(),
+  initialPane: 'installed',
+}), [
+  ['installedTitle', false],
+  ['demo.workbench', true],
+  ['v1.2.0', true],
+])
 
 /* 8. A provider that unregisters while added leaves an honest page. */
 disposeDemo()

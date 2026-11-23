@@ -30,6 +30,36 @@ Two rules are enforced by the Host, not by convention:
 - **Removing a workbench preserves what the user would lose.** Notes, hidden
   workspaces and conversation ownership stay, so adding it again restores them.
 
+## Market and installed
+
+The page's rail has three views: **My workbenches**, **Market** and
+**Installed**.
+
+The market reads `workbench-index.json`, which ships with this bundle in DSH's
+plugin-market index format (format 1), so an index authored here is also
+readable by anything else that understands that format. Each entry is either a
+local directory on this machine (`source.type: "local"`, resolved against the
+catalog file, which is how the sibling renovation package stays correct when the
+repository moves) or a published package (`source.type: "registry"`).
+
+Two properties are deliberate:
+
+- **The browser names an entry, never a spec.** `POST /_nx-worktable/api/market/install`
+  takes a catalog entry name; the Host owns the spec, so a page can never ask
+  this route to install an arbitrary package.
+- **The catalog's version is pinned.** When an entry names a version, the install
+  passes `expected: { name, version }` to `pluginManager.installBundle`, which
+  undoes an installation that lands on another version.
+
+The outcome is reported the way the Host classified it: `applied` says the
+workbench is live, `restart-required` says it needs a restart, and `failed`
+never claims success. A blocked install answers with the scripts it needs, and
+the page asks before retrying with exactly those names.
+
+Installed reads the profile through `pluginManager.listBundles()`, so a package
+that is present but whose layer failed to load is distinguishable from one that
+never arrived.
+
 ## When a workbench does not appear
 
 A plugin that fails in its own `apply` leaves no trace in the Host's plugin
@@ -165,7 +195,7 @@ per-workbench state is validated against the previous document.
 ## Verify
 
 ```sh
-npm test                          # host entry, store, HTTP API, client service, end-to-end (52 tests)
+npm test                          # host entry, catalog, market, store, HTTP API, client, end-to-end (73 tests)
 node tests/render.client.mjs --react <node_modules with react + react-dom>
 node tests/mount.client.mjs --modules <node_modules with react, react-dom and jsdom>
 ```

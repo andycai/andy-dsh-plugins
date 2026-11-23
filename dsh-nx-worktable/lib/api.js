@@ -79,7 +79,7 @@ function requiredString(body, field) {
  * @param {{ store: import('./store.js').WorktableStore, logger?: { warn: (message: string) => void, error?: (message: string) => void } }} options - dependencies.
  * @returns {{ handle: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<void> }} the API.
  */
-export function createApi({ store, logger, bundles }) {
+export function createApi({ store, logger, bundles, market }) {
   const ok = (res, state) => sendJson(res, 200, { ok: true, state })
 
   async function dispatch(req, res) {
@@ -114,6 +114,38 @@ export function createApi({ store, logger, bundles }) {
       if (method !== 'GET') throw methodNotAllowed('GET')
       const facts = bundles === undefined ? { available: false, bundles: [] } : await bundles()
       sendJson(res, 200, { ok: true, ...facts })
+      return
+    }
+
+    // GET /catalog — the workbenches this bundle ships, with install facts.
+    if (segments.length === 1 && segments[0] === 'catalog') {
+      if (method !== 'GET') throw methodNotAllowed('GET')
+      if (market === undefined) throw new WorktableError('no-market', 'this build has no catalog', 503)
+      sendJson(res, 200, { ok: true, catalog: await market.list() })
+      return
+    }
+
+    // POST /market/install { name, approvedBuilds? } — install one catalog entry.
+    // The body names an entry, never a spec: the browser cannot ask for an
+    // arbitrary package to be installed.
+    if (segments.length === 2 && segments[0] === 'market' && segments[1] === 'install') {
+      if (method !== 'POST') throw methodNotAllowed('POST')
+      if (market === undefined) throw new WorktableError('no-market', 'this build has no catalog', 503)
+      const body = await readJson(req)
+      const name = requiredString(body, 'name')
+      const approved = Array.isArray(body.approvedBuilds)
+        ? body.approvedBuilds.filter(entry => typeof entry === 'string')
+        : undefined
+      sendJson(res, 200, { ok: true, result: await market.install(name, { approvedBuilds: approved }) })
+      return
+    }
+
+    // POST /market/remove { name }
+    if (segments.length === 2 && segments[0] === 'market' && segments[1] === 'remove') {
+      if (method !== 'POST') throw methodNotAllowed('POST')
+      if (market === undefined) throw new WorktableError('no-market', 'this build has no catalog', 503)
+      const body = await readJson(req)
+      sendJson(res, 200, { ok: true, result: await market.remove(requiredString(body, 'name')) })
       return
     }
 

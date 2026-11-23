@@ -11,9 +11,13 @@
  * docked seat and the row mark. It never writes the state file itself.
  */
 
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { WorktableStore } from './lib/store.js'
 import { createApi } from './lib/api.js'
 import { createBundleReader } from './lib/bundles.js'
+import { readCatalog } from './lib/catalog.js'
+import { createMarket } from './lib/market.js'
 
 /** Stable Cordis plugin name. */
 export const name = 'nx-worktable'
@@ -22,6 +26,12 @@ export const name = 'nx-worktable'
 export const inject = ['webServer']
 
 const API_PREFIX = '/_nx-worktable'
+
+/** The directory this bundle was installed from: the catalog's local paths resolve against it. */
+const here = path.dirname(fileURLToPath(import.meta.url))
+
+/** Catalog copy locale. The page localizes its own labels; this picks the entry text it shows. */
+const LOCALE = 'zh'
 
 /**
  * Start the worktable host.
@@ -41,12 +51,28 @@ export async function apply(ctx, config) {
     manager = scoped.pluginManager
     scoped.effect(() => () => { manager = undefined }, 'nx-worktable: plugin manager presence')
   })
+  // The catalog ships with the bundle and is read once, at activation: a broken
+  // catalog should fail where an operator sees it, not on the first click.
+  let catalog
+  try {
+    catalog = await readCatalog(path.join(here, 'workbench-index.json'))
+  } catch (error) {
+    logger.warn(`nx-worktable: ${error instanceof Error ? error.message : String(error)}`)
+  }
+
   const api = createApi({
     store,
     logger,
     // Resolved per request so the reader follows the manager appearing or going
     // away without rebuilding the route.
     bundles: () => createBundleReader(manager)(),
+    market: createMarket({
+      catalog: () => catalog,
+      baseDir: here,
+      manager: () => manager,
+      bundles: () => createBundleReader(manager)(),
+      locale: () => LOCALE,
+    }),
   })
 
   ctx.effect(() => ctx.webServer.register({

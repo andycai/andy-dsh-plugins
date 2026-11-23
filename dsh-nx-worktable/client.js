@@ -97,6 +97,38 @@ window.__ModuleLoader__.load({
       ownedBy: '属于工作台「{title}」',
       panelFailed: '「{title}」没有渲染成功',
       panelFailedBody: '业务面板抛出了错误，已隔离，框架的其他部分仍可用。修复插件后点重试，或先移除这个工作台。',
+      viewWorkspaces: '我的工作台',
+      addedLabel: '已添加',
+      enabledLabel: '已启用',
+      viewMarket: '市场',
+      viewInstalled: '已安装',
+      marketTitle: '工作台市场',
+      marketEmpty: '这个版本没有内置任何工作台条目。',
+      marketUnavailable: '当前环境没有插件管理器，无法从这里安装工作台。',
+      marketInstalled: '已安装 v{version}',
+      marketInstall: '安装',
+      marketInstalling: '正在安装…',
+      marketUpdate: '更新到 v{version}',
+      marketUpdating: '正在更新…',
+      marketRemove: '卸载',
+      marketRemoving: '正在卸载…',
+      marketAddToSidebar: '添加到侧栏',
+      marketWebNative: 'Web 版',
+      marketLocal: '本机目录',
+      marketRegistry: '软件包',
+      marketVersion: 'v{version}',
+      marketNeedRestart: '安装完成，需要重启 Harness 才生效。',
+      marketApplied: '已安装并启用。',
+      marketFailed: '安装没有完成。',
+      marketRemoved: '已卸载；它的笔记、会话归属与设置仍保留。',
+      marketRemoveTitle: '卸载工作台「{title}」？',
+      marketRemoveBody: '会从 profile 移除这个包。工作台自己的数据留在浏览器里，框架记录的笔记与会话归属也保留。',
+      marketBuildApprovals: '以下组件需要运行安装脚本：',
+      marketBuildApprove: '允许并继续',
+      installedTitle: '已安装的工作台',
+      installedEmpty: '还没有安装任何工作台。去市场看看。',
+      installedGoMarket: '去市场',
+      installUnknown: '暂时无法确认安装结果，请刷新后查看已安装列表。',
       diagnosticsTitle: '{n} 个工作台有问题',
       diagnosticsBody: '注册或渲染失败的工作台不会出现在侧栏切换里。把下面的原因交给开发助手即可定位。',
       diagnosticsHide: '收起',
@@ -159,6 +191,38 @@ window.__ModuleLoader__.load({
       ownedBy: 'In the workbench “{title}”',
       panelFailed: '“{title}” did not render',
       panelFailedBody: 'The business panel threw, so it was isolated; the rest of the frame still works. Fix the plugin and retry, or remove this workbench.',
+      viewWorkspaces: 'My workbenches',
+      addedLabel: 'Added',
+      enabledLabel: 'Enabled',
+      viewMarket: 'Market',
+      viewInstalled: 'Installed',
+      marketTitle: 'Workbench market',
+      marketEmpty: 'This build ships no workbench entries.',
+      marketUnavailable: 'This environment has no plugin manager, so nothing can be installed from here.',
+      marketInstalled: 'Installed v{version}',
+      marketInstall: 'Install',
+      marketInstalling: 'Installing…',
+      marketUpdate: 'Update to v{version}',
+      marketUpdating: 'Updating…',
+      marketRemove: 'Uninstall',
+      marketRemoving: 'Uninstalling…',
+      marketAddToSidebar: 'Add to sidebar',
+      marketWebNative: 'Web',
+      marketLocal: 'Local folder',
+      marketRegistry: 'Package',
+      marketVersion: 'v{version}',
+      marketNeedRestart: 'Installed. Restart Harness to apply it.',
+      marketApplied: 'Installed and enabled.',
+      marketFailed: 'The installation did not finish.',
+      marketRemoved: 'Uninstalled; its notes, conversation ownership and settings are kept.',
+      marketRemoveTitle: 'Uninstall the workbench “{title}”?',
+      marketRemoveBody: 'This removes the package from the profile. The workbench’s own data stays in this browser, and the frame keeps its notes and conversation ownership.',
+      marketBuildApprovals: 'These packages need to run install scripts:',
+      marketBuildApprove: 'Allow and continue',
+      installedTitle: 'Installed workbenches',
+      installedEmpty: 'No workbench is installed yet. Visit the market.',
+      installedGoMarket: 'Go to the market',
+      installUnknown: 'The installation result is unconfirmed. Refresh and check Installed.',
       diagnosticsTitle: '{n} workbench problem(s)',
       diagnosticsBody: 'A workbench that failed to register or render is missing from the sidebar switcher. Hand the reasons below to your development assistant.',
       diagnosticsHide: 'Hide',
@@ -380,6 +444,8 @@ window.__ModuleLoader__.load({
       let pending = false
       let inflight = null
       let bundleFacts = { available: false, bundles: [] }
+      let catalogListing = null
+      let catalogFailure = null
       const providers = []
       // Registration refusals and render crashes, keyed by workbench. A plugin
       // that fails in its own `apply` leaves no trace anywhere else, so this is
@@ -489,6 +555,33 @@ window.__ModuleLoader__.load({
         /** The installed package behind one workbench, when the profile reports it. */
         bundleOf(id) {
           return bundleFacts.bundles.find(entry => entry.name === id)
+        },
+        /** The catalog this build ships, or null before the first read. */
+        get catalog() { return catalogListing },
+        /** Read the catalog with its install facts. */
+        async loadCatalog() {
+          catalogFailure = null
+          try {
+            const value = await request('/catalog')
+            catalogListing = value.catalog
+          } catch (error) {
+            catalogFailure = error instanceof Error ? error.message : String(error)
+            catalogListing = null
+          }
+          notify()
+          return catalogListing
+        },
+        get catalogFailure() { return catalogFailure },
+        /**
+         * Install one catalog entry. The body names the entry; the Host owns the
+         * spec, so this cannot install something the catalog does not list.
+         */
+        install(name, options) {
+          return mutate('/market/install', { method: 'POST', body: { name, ...(options ?? {}) } })
+        },
+        /** Remove one installed bundle. */
+        removeBundle(name) {
+          return mutate('/market/remove', { method: 'POST', body: { name } })
         },
         subscribe(listener) {
           listeners.add(listener)
@@ -798,14 +891,29 @@ window.__ModuleLoader__.load({
     }
 
     /** The switcher rail, shared by the page and (in compact form) the docked tab. */
-    function Switcher({ t, added, activeId, busy, onSelect, onPin, onUnpin, onRemove }) {
+    function Switcher({ t, added, activeId, busy, onSelect, onPin, onUnpin, onRemove, view = 'workbench', onView }) {
       const active = added.find(entry => entry.id === activeId)
+      const views = [
+        { id: 'workbench', label: t('viewWorkspaces') },
+        { id: 'market', label: t('viewMarket') },
+        { id: 'installed', label: t('viewInstalled') },
+      ]
       return h('nav', { className: 'nxw-rail', 'aria-label': t('switcher') },
         h('div', { className: 'nxw-rail-head' },
           h('h1', { className: 'nxw-rail-title' }, t('title')),
           h('p', { className: 'nxw-rail-sub' }, t('subtitle')),
         ),
-        h('div', { className: 'nxw-rail-list' },
+        h('div', { className: 'nxw-rail-list', role: 'tablist', 'aria-label': t('switcher') },
+          views.map(entry => h('button', {
+            key: entry.id,
+            type: 'button',
+            className: 'nxw-item',
+            role: 'tab',
+            'aria-selected': view === entry.id ? 'true' : 'false',
+            onClick: () => onView(entry.id),
+          }, h('span', { className: 'nxw-item-body' }, h('span', { className: 'nxw-item-name' }, entry.label)))),
+        ),
+        view === 'workbench' ? h('div', { className: 'nxw-rail-list' },
           added.map(entry => h('button', {
             key: entry.id,
             type: 'button',
@@ -821,8 +929,8 @@ window.__ModuleLoader__.load({
             ),
             entry.pinned ? h('span', { className: 'nxw-pin', 'aria-label': t('pinned') }, '★') : null,
           )),
-        ),
-        active === undefined
+        ) : null,
+        view !== 'workbench' || active === undefined
           ? null
           : h('div', { className: 'nxw-rail-foot' },
             h('button', {
@@ -887,11 +995,258 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** One catalog entry: install, update, remove, or add once installed. */
+    function MarketEntry({ t, entry, busy, pending, onInstall, onRemove, onAdd, added }) {
+      const installed = entry.installed === true
+      const canInstall = entry.installable === true
+      const label = pending === 'install'
+        ? installed
+          ? t('marketUpdating')
+          : t('marketInstalling')
+        : entry.updateAvailable && installed
+          ? t('marketUpdate', { version: entry.version ?? '' })
+          : t('marketInstall')
+      return h('div', { className: 'nxw-row' },
+        h('div', { className: 'nxw-row-main' },
+          h('span', { className: 'nxw-row-title' }, entry.title),
+          h('span', { className: 'nxw-row-meta', style: { whiteSpace: 'normal' } }, entry.description),
+          h('span', { className: 'nxw-row-meta' },
+            [
+              entry.version === undefined ? null : t('marketVersion', { version: entry.version }),
+              entry.webNative === true ? t('marketWebNative') : null,
+              entry.source === 'local' ? t('marketLocal') : t('marketRegistry'),
+              installed ? t('marketInstalled', { version: entry.installedVersion ?? '—' }) : null,
+              entry.license ?? null,
+            ].filter(part => part !== null && part !== '').join(' · ')),
+          entry.error === undefined ? null : h('span', { className: 'nxw-error' }, entry.error),
+        ),
+        installed
+          ? h(React.Fragment, null,
+            h('span', { className: 'nxw-chip' }, t('marketInstalled', { version: entry.installedVersion ?? '—' })),
+            added
+              ? h('span', { className: 'nxw-chip' }, t('addedLabel'))
+              : h('button', {
+                type: 'button', className: 'nxw-btn', disabled: busy,
+                onClick: () => onAdd(entry.name),
+              }, t('marketAddToSidebar')),
+            entry.removable === false
+              ? null
+              : h('button', {
+                type: 'button', className: 'nxw-btn nxw-btn-ghost nxw-btn-danger', disabled: busy,
+                'aria-label': `${t('marketRemove')} ${entry.title}`,
+                onClick: () => onRemove(entry),
+              }, pending === 'remove' ? t('marketRemoving') : t('marketRemove')),
+          )
+          : h('button', {
+            type: 'button', className: 'nxw-btn nxw-btn-primary',
+            disabled: busy || !canInstall,
+            'aria-label': `${label} ${entry.title}`,
+            onClick: () => onInstall(entry),
+          }, label),
+      )
+    }
+
+    /**
+     * The market: what this build ships, and the one place a workbench package
+     * is installed from.
+     *
+     * Installing runs third-party code, so every install starts with a click and
+     * shows its own progress and outcome. A change that needs a restart says so;
+     * it never claims to be live when the Host said `restart-required`.
+     */
+    function MarketView({ t, service, onAdd, addedIds, onNotice }) {
+      const view = useWorktables(service)
+      const catalog = service.catalog
+      const [busy, setBusy] = useState(null)
+      const [failure, setFailure] = useState(null)
+      const [pendingBuilds, setPendingBuilds] = useState(null)
+      const [confirmRemove, setConfirmRemove] = useState(null)
+
+      useEffect(() => { void service.loadCatalog() }, [service])
+
+      const run = useCallback(async (name, action, operation) => {
+        setBusy({ name, action })
+        setFailure(null)
+        try {
+          await operation()
+        } catch (error) {
+          setFailure(errorText(t, error))
+        } finally {
+          setBusy(null)
+        }
+      }, [t])
+
+      /** Report a change the way the Host classified it. */
+      const report = useCallback(change => {
+        if (change === undefined) {
+          onNotice('error', t('installUnknown'))
+          return
+        }
+        if (change.application === 'applied') onNotice('ok', t('marketApplied'))
+        else if (change.application === 'restart-required') onNotice('warn', t('marketNeedRestart'))
+        else if (change.application === 'failed') onNotice('error', t('marketFailed'))
+        else onNotice('warn', t('installUnknown'))
+      }, [onNotice, t])
+
+      const install = useCallback(async (entry, options = {}) => {
+        await run(entry.name, 'install', async () => {
+          const value = await service.install(entry.name, options)
+          const change = value.result?.change
+          // A blocked installation answers with the scripts it needs; ask, then
+          // retry with exactly those names.
+          const builds = Array.isArray(change?.pendingBuilds) ? change.pendingBuilds : []
+          if (builds.length > 0 && options.approvedBuilds === undefined) {
+            setPendingBuilds({ name: entry.name, builds })
+            return
+          }
+          setPendingBuilds(null)
+          await service.loadCatalog()
+          await service.loadBundles()
+          report(change)
+        })
+      }, [report, run, service])
+
+      const remove = useCallback(async entry => {
+        await run(entry.name, 'remove', async () => {
+          const value = await service.removeBundle(entry.name)
+          setConfirmRemove(null)
+          await service.loadCatalog()
+          await service.loadBundles()
+          if (value.result?.change?.application === 'failed') setFailure(t('marketFailed'))
+          else onNotice('ok', t('marketRemoved'))
+        })
+      }, [onNotice, run, service, t])
+
+      if (service.catalogFailure !== null) {
+        return h('div', { className: 'nxw-inner' },
+          h('h2', { className: 'nxw-title' }, t('marketTitle')),
+          h('p', { className: 'nxw-error', role: 'alert' }, service.catalogFailure),
+          h('button', { type: 'button', className: 'nxw-btn', onClick: () => { void service.loadCatalog() } }, t('retry')),
+        )
+      }
+      if (catalog === null) {
+        return h('div', { className: 'nxw-center' }, h('p', { className: 'nxw-muted' }, t('loading')))
+      }
+
+      return h('div', { className: 'nxw-inner' },
+        h('header', { className: 'nxw-head' },
+          h('div', { className: 'nxw-head-main' },
+            h('h2', { className: 'nxw-title' }, catalog.title === '' ? t('marketTitle') : catalog.title),
+            catalog.description === '' ? null : h('p', { className: 'nxw-sub' }, catalog.description),
+          ),
+        ),
+        catalog.manager === false
+          ? h('p', { className: 'nxw-note' }, t('marketUnavailable'))
+          : null,
+        failure === null ? null : h('p', { className: 'nxw-error', role: 'alert' }, failure),
+        pendingBuilds === null
+          ? null
+          : h('div', { className: 'nxw-banner' },
+            h('p', { className: 'nxw-banner-title' }, t('marketBuildApprovals')),
+            h('div', { className: 'nxw-list' }, pendingBuilds.builds.map(name => h('div', { className: 'nxw-row', key: name },
+              h('span', { className: 'nxw-row-main' }, h('span', { className: 'nxw-row-title' }, name)),
+            ))),
+            h('button', {
+              type: 'button', className: 'nxw-btn nxw-btn-primary',
+              disabled: busy !== null,
+              onClick: () => {
+                const entry = catalog.entries.find(candidate => candidate.name === pendingBuilds.name)
+                if (entry !== undefined) void install(entry, { approvedBuilds: pendingBuilds.builds })
+              },
+            }, t('marketBuildApprove')),
+          ),
+        catalog.entries.length === 0
+          ? h('section', { className: 'nxw-card' }, h('p', { className: 'nxw-muted' }, t('marketEmpty')))
+          : h('section', { className: 'nxw-card' },
+            h('div', { className: 'nxw-card-head' },
+              h('h2', { className: 'nxw-card-title' }, t('marketTitle')),
+              h('span', { className: 'nxw-muted nxw-small' }, `${String(catalog.entries.length)}`),
+            ),
+            h('div', { className: 'nxw-list' }, catalog.entries.map(entry => h(MarketEntry, {
+              key: entry.name,
+              t,
+              entry,
+              busy: busy !== null,
+              pending: busy?.name === entry.name ? busy.action : undefined,
+              added: addedIds.includes(entry.name),
+              onInstall: target => void install(target),
+              onRemove: target => setConfirmRemove(target),
+              onAdd: name => onAdd(name),
+            }))),
+          ),
+        view.failure === null ? null : h('p', { className: 'nxw-error' }, view.failure),
+        confirmRemove === null
+          ? null
+          : h(ConfirmDialog, {
+            t,
+            title: t('marketRemoveTitle', { title: confirmRemove.title }),
+            body: t('marketRemoveBody'),
+            confirmLabel: t('marketRemove'),
+            destructive: true,
+            busy: busy !== null,
+            failure,
+            onCancel: () => { setConfirmRemove(null); setFailure(null) },
+            onConfirm: () => void remove(confirmRemove),
+          }),
+      )
+    }
+
+    /** The installed list: what the profile holds, whether or not it registered. */
+    function InstalledView({ t, service }) {
+      const view = useWorktables(service)
+      const bundles = service.bundles
+      const [busy, setBusy] = useState(false)
+      useEffect(() => {
+        setBusy(true)
+        void service.loadBundles().finally(() => { setBusy(false) })
+      }, [service])
+
+      // Only bundles that register a workbench are listed here; the rest are
+      // ordinary plugins and belong to the Plugins page.
+      const registered = new Set(view.providers.map(entry => entry.id))
+      const families = bundles.bundles.filter(entry => registered.has(entry.name)
+        || /worktable|workbench/i.test(entry.name))
+
+      return h('div', { className: 'nxw-inner' },
+        h('header', { className: 'nxw-head' },
+          h('div', { className: 'nxw-head-main' }, h('h2', { className: 'nxw-title' }, t('installedTitle'))),
+          h('div', { className: 'nxw-actions' },
+            h('button', {
+              type: 'button', className: 'nxw-btn', disabled: busy,
+              onClick: () => { setBusy(true); void service.loadBundles().finally(() => { setBusy(false) }) },
+            }, t('refreshFacts')),
+          ),
+        ),
+        bundles.available === false
+          ? h('p', { className: 'nxw-note' }, t('marketUnavailable'))
+          : null,
+        families.length === 0
+          ? h('section', { className: 'nxw-card' },
+            h('p', { className: 'nxw-muted' }, t('installedEmpty')),
+            h('p', { className: 'nxw-muted nxw-small' }, t('installedGoMarket')),
+          )
+          : h('section', { className: 'nxw-card' },
+            h('div', { className: 'nxw-list' }, families.map(entry => h('div', { className: 'nxw-row', key: entry.name },
+              h('div', { className: 'nxw-row-main' },
+                h('span', { className: 'nxw-row-title' }, entry.name),
+                h('span', { className: 'nxw-row-meta' },
+                  [
+                    entry.version === undefined ? null : `v${entry.version}`,
+                    entry.enabled ? t('enabledLabel') : null,
+                    registered.has(entry.name) ? null : t('bundleNotLoaded'),
+                  ].filter(part => part !== null).join(' · ')),
+              ),
+              entry.error === undefined ? null : h('span', { className: 'nxw-error' }, entry.error.code),
+            ))),
+          ),
+      )
+    }
+
     /**
      * The main-panel page: the business full page. It works with no
      * conversation, and offering the docked layout is an explicit action.
      */
-    function WorktablePage({ service, nav, t, useSessions, useWorkspaces }) {
+    function WorktablePage({ service, nav, t, initialPane, useSessions, useWorkspaces }) {
       const view = useWorktables(service)
       const sessionsList = useSessions(list => list)
       const workspaceState = useWorkspaces(list => list)
@@ -903,6 +1258,13 @@ window.__ModuleLoader__.load({
       // frame's own conversation list sits behind this toggle instead of taking
       // space the app asked for.
       const [showExtras, setShowExtras] = useState(false)
+      // Which of the page's three views is in front. The rail switches it; the
+      // docked seat always shows a workbench.
+      const [pane, setPane] = useState(initialPane ?? 'workbench')
+      const [notices, setNotices] = useState([])
+      const notify = useCallback((tone, text) => {
+        setNotices(current => [{ id: `${String(Date.now())}-${Math.random()}`, tone, text }, ...current].slice(0, 3))
+      }, [])
 
       useEffect(() => { void service.load().catch(() => {}) }, [service])
       // Read what the profile installed whenever the registration set changes:
@@ -1066,6 +1428,8 @@ window.__ModuleLoader__.load({
             added,
             activeId: active.id,
             busy,
+            view: pane,
+            onView: setPane,
             onSelect: id => void run(() => service.activate(id)),
             onPin: id => void run(() => service.setPinned(id, true)),
             onUnpin: id => void run(() => service.setPinned(id, false)),
@@ -1102,6 +1466,45 @@ window.__ModuleLoader__.load({
         )
       }
 
+      // Market and Installed are the page's other two views. They share the
+      // rail, so switching never loses the workbench list.
+      if (pane !== 'workbench') {
+        return h('div', { className: 'nxw-root' },
+          h('style', null, STYLES),
+          h(Switcher, {
+            t,
+            added,
+            activeId: active?.id ?? null,
+            busy,
+            view: pane,
+            onView: setPane,
+            onSelect: id => void run(() => service.activate(id)),
+            onPin: id => void run(() => service.setPinned(id, true)),
+            onUnpin: id => void run(() => service.setPinned(id, false)),
+            onRemove: () => setConfirmRemove(true),
+          }),
+          h('div', { className: 'nxw-main' },
+            h('div', { className: 'nxw-scroll' },
+              notices.map(note => h('p', {
+                key: note.id,
+                className: note.tone === 'error' ? 'nxw-error' : 'nxw-note',
+                role: note.tone === 'error' ? 'alert' : 'status',
+                style: { margin: '16px clamp(14px, 3vw, 36px) 0' },
+              }, note.text)),
+              pane === 'market'
+                ? h(MarketView, {
+                  t,
+                  service,
+                  addedIds: added.map(entry => entry.id),
+                  onAdd: id => void run(() => service.add(id)),
+                  onNotice: notify,
+                })
+                : h(InstalledView, { t, service }),
+            ),
+          ),
+        )
+      }
+
       return h('div', { className: 'nxw-root' },
         h('style', null, STYLES),
         added.length === 0
@@ -1111,6 +1514,8 @@ window.__ModuleLoader__.load({
             added,
             activeId: active?.id ?? null,
             busy,
+            view: pane,
+            onView: setPane,
             onSelect: id => void run(() => service.activate(id)),
             onPin: id => void run(() => service.setPinned(id, true)),
             onUnpin: id => void run(() => service.setPinned(id, false)),

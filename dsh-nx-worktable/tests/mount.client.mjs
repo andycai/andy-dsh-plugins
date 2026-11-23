@@ -121,10 +121,37 @@ const SESSIONS = {
 const WORKSPACES = { items: [], archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null }
 
 const requests = []
+let servedCatalog = {
+  title: '工作台目录',
+  description: '',
+  manager: true,
+  bundlesAvailable: true,
+  entries: [{
+    name: 'demo.workbench', title: '演示工作台', description: '做演示', version: '1.2.0',
+    webNative: true, source: 'local', installable: true, installed: false,
+  }],
+}
+let installAnswer = {
+  ok: true,
+  result: { name: 'demo.workbench', change: { application: 'applied', stage: 'install', changed: true, target: 'demo.workbench' } },
+}
+
+const APPLIED = { ok: true, result: { name: 'demo.workbench', change: { application: 'applied', stage: 'install', changed: true, target: 'demo.workbench' } } }
 let responder = () => ({ status: 200, body: { ok: true, state: served } })
 win.fetch = async (url, init = {}) => {
   const pathname = new win.URL(url, 'http://127.0.0.1:3080/').pathname.replace('/_nx-worktable/api', '')
   requests.push({ pathname, init })
+  // The catalog and the market have their own answers; everything else is the
+  // workbench document.
+  if (pathname === '/catalog') {
+    return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, catalog: servedCatalog }) }
+  }
+  if (pathname === '/market/install' || pathname === '/market/remove') {
+    const body = pathname === '/market/install'
+      ? installAnswer
+      : { ok: true, result: { name: 'demo.workbench', change: { application: 'applied', stage: 'remove', changed: true, target: 'demo.workbench' } } }
+    return { ok: true, status: 200, text: async () => JSON.stringify(body) }
+  }
   const { status = 200, body = {} } = responder(pathname, init) ?? {}
   return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(body) }
 }
@@ -351,7 +378,44 @@ expect('a registered refusal lands in the banner',
   JSON.stringify(service.diagnostics))
 service.clearDiagnostic('not a valid id')
 
-/* 7. Adding it back activates it. */
+/* 6d. The market installs, reports the outcome, and asks before running scripts. */
+served = stateWith({ added: [WS], active: WS })
+await act(async () => { await service.load() })
+await click(buttonByText('市场'))
+expect('the market view lists the catalog', text().includes('演示工作台'), text().slice(0, 200))
+
+installAnswer = APPLIED
+await click(buttonByText('安装'))
+const installRequest = requests.filter(request => request.pathname === '/market/install').at(-1)
+expect('install posts the entry name, never a spec',
+  installRequest !== undefined && JSON.parse(installRequest.init.body).name === 'demo.workbench',
+  String(installRequest?.init?.body))
+expect('an applied install is reported as live', text().includes('已安装并启用'), text().slice(-200))
+
+// A blocked install answers with the scripts it needs; the page must ask first.
+installAnswer = {
+  ok: true,
+  result: { name: 'demo.workbench', change: { application: 'restart-required', stage: 'install', changed: false, target: 'demo.workbench', pendingBuilds: ['esbuild'] } },
+}
+await click(buttonByText('安装'))
+expect('pending build scripts are surfaced for approval', text().includes('esbuild'), text().slice(-260))
+expect('and approved by an explicit click', buttonByText('允许并继续') !== undefined, 'no approval control')
+await click(buttonByText('允许并继续'))
+const approved = requests.filter(request => request.pathname === '/market/install').at(-1)
+expect('the approval is sent with the retry',
+  approved !== undefined && JSON.stringify(JSON.parse(approved.init.body).approvedBuilds) === '["esbuild"]',
+  String(approved?.init?.body))
+
+// A restart-required change must not be called live.
+installAnswer = { ok: true, result: { name: 'demo.workbench', change: { application: 'restart-required', stage: 'install', changed: true, target: 'demo.workbench' } } }
+await click(buttonByText('安装'))
+expect('restart-required is reported as needing a restart', text().includes('需要重启'), text().slice(-200))
+
+/* 7. Back on the workbench view, the add list re-adds and activates. */
+served = stateWith({ added: [], active: null })
+await act(async () => { await service.load() })
+await click(buttonByText('我的工作台'))
+expect('the add list is shown again', text().includes('尚未添加工作台'), text().slice(0, 160))
 served = stateWith({ added: [WS], active: WS })
 await click(buttonByText('添加'))
 expect('adding a workbench shows its panel again', text().includes('DEMO:demo.workbench'), text().slice(0, 120))

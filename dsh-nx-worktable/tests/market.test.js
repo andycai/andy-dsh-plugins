@@ -1,0 +1,274 @@
+/**
+ * The shipped catalog, its validation, and the install/remove operations.
+ */
+
+import assert from 'node:assert/strict'
+import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import {
+  CatalogError, CATEGORIES, installSpec, localized, parseCatalog, readCatalog, validateCatalog,
+} from '../lib/catalog.js'
+import { createMarket } from '../lib/market.js'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const INDEX_FILE = path.join(here, '..', 'workbench-index.json')
+
+/** A minimal valid document a test can bend. */
+function catalogDocument(overrides = {}) {
+  return {
+    format: 1,
+    title: { en: 'Test', zh: '测试' },
+    description: { en: 'd', zh: '说' },
+    plugins: [{
+      name: 'demo.workbench',
+      title: { en: 'Demo', zh: '演示' },
+      description: { en: 'does demo things', zh: '做演示' },
+      category: 'productivity',
+      version: '1.0.0',
+      source: { type: 'registry' },
+    }],
+    ...overrides,
+  }
+}
+
+test('the shipped catalog is valid and names the renovation port', async () => {
+  const catalog = await readCatalog(INDEX_FILE)
+  assert.equal(catalog.format, 1)
+  assert.ok(catalog.plugins.length >= 1)
+  const reno = catalog.plugins.find(entry => entry.name === 'dsh-nx-worktable-reno')
+  assert.ok(reno !== undefined, 'the renovation workbench is listed')
+  assert.equal(reno.source.type, 'local')
+  assert.equal(reno.webNative, true)
+  const spec = installSpec(reno, { baseDir: path.dirname(INDEX_FILE) })
+  assert.ok(path.isAbsolute(spec))
+  // The sibling package the catalog points at has to exist in this repository.
+  await assert.doesNotReject(readFile(path.join(spec, 'package.json'), 'utf8'))
+})
+
+test('a local path resolves against the catalog directory, not the process cwd', () => {
+  const entry = { source: { type: 'local', path: '../sibling' } }
+  assert.equal(installSpec(entry, { baseDir: '/srv/catalog' }), path.resolve('/srv/catalog/../sibling'))
+  assert.equal(installSpec({ source: { type: 'local', path: '/abs/path' } }, { baseDir: '/x' }), '/abs/path')
+})
+
+test('a registry spec carries the range when the catalog names one', () => {
+  assert.equal(installSpec({ name: '@scope/demo', source: { type: 'registry' } }, { baseDir: '/x' }), '@scope/demo')
+  assert.equal(
+    installSpec({ name: '@scope/demo', source: { type: 'registry', range: '^1.2.0' } }, { baseDir: '/x' }),
+    '@scope/demo@^1.2.0',
+  )
+})
+
+test('validation refuses a document the page must not trust', () => {
+  assert.throws(() => validateCatalog(null), CatalogError)
+  assert.throws(() => validateCatalog({ ...catalogDocument(), format: 2 }), /unsupported catalog format/u)
+  assert.throws(() => validateCatalog({ ...catalogDocument(), title: { en: 'x' } }), /localized title/u)
+  assert.throws(() => validateCatalog({ ...catalogDocument(), plugins: 'no' }), /no plugin list/u)
+
+  const bad = (patch) => () => validateCatalog(catalogDocument({ plugins: [{ ...catalogDocument().plugins[0], ...patch }] }))
+  assert.throws(bad({ name: 'Bad Name' }), /invalid package name/u)
+  assert.throws(bad({ title: { en: 'x' } }), /localized title/u)
+  assert.throws(bad({ description: { zh: 'x' } }), /localized description/u)
+  assert.throws(bad({ category: 'nope' }), /unknown category/u)
+  assert.throws(bad({ source: undefined }), /needs a source/u)
+  assert.throws(bad({ source: { type: 'git' } }), /"local" or "registry"/u)
+  assert.throws(bad({ source: { type: 'local' } }), /needs a path/u)
+  assert.throws(bad({ source: { type: 'registry', range: 'latest' } }), /semver range/u)
+  assert.throws(bad({ version: 'one' }), /invalid version/u)
+
+  assert.throws(
+    () => validateCatalog(catalogDocument({
+      plugins: [catalogDocument().plugins[0], catalogDocument().plugins[0]],
+    })),
+    /repeats the package/u,
+  )
+})
+
+test('validation fills defaults and keeps only the fields the page uses', () => {
+  const catalog = validateCatalog(catalogDocument({
+    plugins: [{
+      name: 'demo.workbench',
+      title: { en: 'Demo', zh: '演示' },
+      description: { en: 'd', zh: '说' },
+      source: { type: 'registry' },
+      extra: 'ignored',
+    }],
+  }))
+  assert.equal(catalog.description.zh, '说')
+  const [entry] = catalog.plugins
+  assert.equal(entry.category, undefined)
+  assert.equal(entry.webNative, false)
+  assert.equal(entry.extra, undefined, 'unknown fields are dropped')
+  assert.deepEqual(entry.source, { type: 'registry' })
+})
+
+test('unreadable or malformed JSON is a catalog error, not a crash', async () => {
+  assert.throws(() => parseCatalog('{ nope'), /not valid JSON/u)
+  const dir = await mkdtemp(path.join(tmpdir(), 'nxw-catalog-'))
+  try {
+    await assert.rejects(readCatalog(path.join(dir, 'absent.json')), /could not be read/u)
+    await mkdir(dir, { recursive: true })
+    await writeFile(path.join(dir, 'bad.json'), '[]', 'utf8')
+    await assert.rejects(readCatalog(path.join(dir, 'bad.json')), /not an object/u)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('localized() falls back to English', () => {
+  assert.equal(localized({ en: 'English', zh: '中文' }, 'zh'), '中文')
+  assert.equal(localized({ en: 'English', zh: '中文' }, 'fr'), 'English')
+  assert.equal(localized({ en: 'English' }, 'zh'), 'English')
+  assert.equal(localized(undefined, 'en'), '')
+})
+
+test('categories cover the entries the catalog uses', async () => {
+  const catalog = await readCatalog(INDEX_FILE)
+  for (const entry of catalog.plugins) {
+    if (entry.category === undefined) continue
+    assert.ok(Object.hasOwn(CATEGORIES, entry.category), entry.category)
+  }
+})
+
+/* ------------------------------------------------------------------ */
+/* Install and remove.                                                 */
+/* ------------------------------------------------------------------ */
+
+/** A manager double that records calls. */
+function fakeManager(result = { changed: true, application: 'applied', stage: 'install', target: 'x' }) {
+  const calls = { install: [], remove: [] }
+  return {
+    calls,
+    manager: {
+      async installBundle(spec, options) {
+        calls.install.push({ spec, options })
+        return result
+      },
+      async removeBundle(name) {
+        calls.remove.push(name)
+        return result
+      },
+    },
+  }
+}
+
+function makeMarket(overrides = {}) {
+  const catalog = overrides.catalog ?? validateCatalog(catalogDocument())
+  const baseDir = overrides.baseDir ?? here
+  const fake = overrides.fake ?? fakeManager()
+  const market = createMarket({
+    catalog: () => catalog,
+    baseDir,
+    manager: () => ('manager' in overrides ? overrides.manager : fake.manager),
+    bundles: overrides.bundles ?? (async () => ({ available: true, bundles: [] })),
+    locale: () => overrides.locale ?? 'zh',
+  })
+  return { market, fake, catalog, baseDir }
+}
+
+test('list() renders entry text in the requested locale and marks installability', async () => {
+  const { market } = makeMarket({ locale: 'zh' })
+  const listing = await market.list()
+  assert.equal(listing.title, '测试')
+  assert.equal(listing.manager, true)
+  const [entry] = listing.entries
+  assert.equal(entry.title, '演示')
+  assert.equal(entry.description, '做演示')
+  assert.equal(entry.source, 'registry')
+  assert.equal(entry.installable, true)
+  assert.equal(entry.installed, false)
+})
+
+test('list() reconciles what the profile reports', async () => {
+  const { market } = makeMarket({
+    bundles: async () => ({
+      available: true,
+      bundles: [{ name: 'demo.workbench', version: '0.9.0', installed: true, enabled: true, removable: true }],
+    }),
+  })
+  const [entry] = (await market.list()).entries
+  assert.equal(entry.installed, true)
+  assert.equal(entry.installedVersion, '0.9.0')
+  assert.equal(entry.updateAvailable, true, 'the catalog is newer than the install')
+})
+
+test('a missing local package is reported and not offered', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'nxw-market-'))
+  try {
+    const catalog = validateCatalog(catalogDocument({
+      plugins: [{
+        name: 'ghost.workbench',
+        title: { en: 'Ghost', zh: '幽灵' },
+        description: { en: 'd', zh: '说' },
+        source: { type: 'local', path: './absent' },
+      }],
+    }))
+    const { market } = makeMarket({ catalog, baseDir: dir })
+    const [entry] = (await market.list()).entries
+    assert.equal(entry.installable, false)
+    assert.match(entry.error, /directory is missing/u)
+
+    await assert.rejects(market.install('ghost.workbench'), error => error.code === 'missing-package')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('install() pins the catalog version and enables the bundle', async () => {
+  const { market, fake } = makeMarket()
+  const result = await market.install('demo.workbench')
+  assert.equal(result.name, 'demo.workbench')
+  assert.deepEqual(fake.calls.install, [{
+    spec: 'demo.workbench',
+    options: { enabled: true, expected: { name: 'demo.workbench', version: '1.0.0' } },
+  }])
+})
+
+test('install() passes only the build approvals the user granted', async () => {
+  const { market, fake } = makeMarket()
+  await market.install('demo.workbench', { approvedBuilds: ['esbuild', 42, 'sharp'] })
+  assert.deepEqual(fake.calls.install[0].options.approvedBuilds, ['esbuild', 'sharp'])
+  await market.install('demo.workbench')
+  assert.equal('approvedBuilds' in fake.calls.install[1].options, false)
+})
+
+test('install() refuses a package the catalog does not list', async () => {
+  const { market, fake } = makeMarket()
+  // This is the security property: the browser names an entry, never a spec.
+  await assert.rejects(market.install('evil-package'), error => error.code === 'not-in-catalog')
+  assert.deepEqual(fake.calls.install, [])
+})
+
+test('install() refuses when the profile has no plugin manager', async () => {
+  const { market } = makeMarket({ manager: undefined })
+  await assert.rejects(market.install('demo.workbench'), error => error.code === 'no-manager' && error.status === 503)
+  const listing = await market.list()
+  assert.equal(listing.manager, false)
+})
+
+test('remove() goes through the manager and refuses unknown names', async () => {
+  const { market, fake } = makeMarket()
+  await market.remove('demo.workbench')
+  assert.deepEqual(fake.calls.remove, ['demo.workbench'])
+  await assert.rejects(market.remove('not-listed'), error => error.code === 'not-in-catalog')
+})
+
+test('a manager without removeBundle says so', async () => {
+  const { market } = makeMarket({ manager: { installBundle: async () => ({}) } })
+  await assert.rejects(market.remove('demo.workbench'), error => error.code === 'no-manager')
+})
+
+test('an unread catalog refuses every operation instead of guessing', async () => {
+  const market = createMarket({
+    catalog: () => undefined,
+    baseDir: here,
+    manager: () => ({ installBundle: async () => ({}), removeBundle: async () => ({}) }),
+    bundles: async () => ({ available: true, bundles: [] }),
+    locale: () => 'en',
+  })
+  await assert.rejects(market.list(), error => error instanceof CatalogError)
+  await assert.rejects(market.install('demo.workbench'), error => error instanceof CatalogError)
+})

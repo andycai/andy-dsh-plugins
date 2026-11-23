@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "title": { "en": "Workbench catalog", "zh": "工作台目录" },
+  "description": {
+    "en": "Workbenches this frame ships with. Each one is a separate package: install it here, then add it to the sidebar.",
+    "zh": "此工作台框架随附的工作台。每一项都是独立的包：在这里安装，然后添加到侧栏。"
+  },
+  "plugins": [
+    {
+      "name": "dsh-nx-worktable-reno",
+      "title": { "en": "Renovation workbench", "zh": "装修工作台" },
+      "description": {
+        "en": "Construction progress, shared tasks, budget detail and an inspiration wall. Ported from cinderzhan/dsh-zhuangxiu-workbench (MIT).",
+        "zh": "施工进度、统一待办、预算明细与灵感墙。移植自 cinderzhan/dsh-zhuangxiu-workbench（MIT）。"
+      },
+      "category": "productivity",
+      "version": "1.0.0",
+      "author": "cinderzhan",
+      "license": "MIT",
+      "homepage": "https://github.com/cinderzhan/dsh-zhuangxiu-workbench",
+      "webNative": true,
+      "source": { "type": "local", "path": "../dsh-nx-worktable-reno" }
+    }
+  ]
+}

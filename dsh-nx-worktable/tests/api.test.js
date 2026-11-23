@@ -183,3 +183,67 @@ test('state written over HTTP survives a store reopen', async t => {
   assert.equal(reopened.state.sessionBindings['sess-1'], WS)
   assert.equal(reopened.state.notes[WS], 'durable')
 })
+
+test('catalog and market routes are absent when the build has no market', async t => {
+  const runtime = await makeRuntime()
+  t.after(runtime.cleanup)
+  const catalog = await call(runtime.base, '/catalog')
+  assert.equal(catalog.status, 503)
+  assert.equal(catalog.value.error.code, 'no-market')
+  const install = await call(runtime.base, '/market/install', { method: 'POST', body: { name: 'x' } })
+  assert.equal(install.status, 503)
+})
+
+test('the catalog route lists entries, and install/remove reach the market', async t => {
+  const installed = []
+  const removed = []
+  const market = {
+    async list() {
+      return { title: '目录', entries: [{ name: 'demo.workbench', title: '演示', installable: true }], manager: true }
+    },
+    async install(name, options) {
+      installed.push({ name, options })
+      return { name, change: { application: 'applied', stage: 'install', changed: true, target: name } }
+    },
+    async remove(name) {
+      removed.push(name)
+      return { name, change: { application: 'applied', stage: 'remove', changed: true, target: name } }
+    },
+  }
+  const runtime = await makeRuntime({ api: { market } })
+  t.after(runtime.cleanup)
+
+  const catalog = await call(runtime.base, '/catalog')
+  assert.equal(catalog.status, 200)
+  assert.equal(catalog.value.catalog.entries[0].name, 'demo.workbench')
+
+  const install = await call(runtime.base, '/market/install', {
+    method: 'POST',
+    body: { name: 'demo.workbench', approvedBuilds: ['esbuild', 7] },
+  })
+  assert.equal(install.status, 200)
+  assert.equal(install.value.result.change.application, 'applied')
+  assert.deepEqual(installed, [{ name: 'demo.workbench', options: { approvedBuilds: ['esbuild'] } }])
+
+  const remove = await call(runtime.base, '/market/remove', { method: 'POST', body: { name: 'demo.workbench' } })
+  assert.equal(remove.status, 200)
+  assert.deepEqual(removed, ['demo.workbench'])
+})
+
+test('the market routes validate their payload and method', async t => {
+  const market = {
+    async list() { return { entries: [] } },
+    async install() { return {} },
+    async remove() { return {} },
+  }
+  const runtime = await makeRuntime({ api: { market } })
+  t.after(runtime.cleanup)
+
+  for (const [pathname, body] of [['/market/install', {}], ['/market/remove', {}]]) {
+    const res = await call(runtime.base, pathname, { method: 'POST', body })
+    assert.equal(res.status, 400, pathname)
+    assert.equal(res.value.error.code, 'invalid-field')
+  }
+  assert.equal((await call(runtime.base, '/catalog', { method: 'POST', body: {} })).status, 405)
+  assert.equal((await call(runtime.base, '/market/install')).status, 405)
+})

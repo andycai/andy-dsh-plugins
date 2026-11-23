@@ -21,7 +21,7 @@ export const quiet = { info() {}, warn() {}, error() {}, debug() {} }
 export async function makeRuntime(options = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), 'nx-worktable-test-'))
   const store = await WorktableStore.open({ dataDir: dir, delayMs: options.delayMs ?? 0, onError: quiet.warn })
-  const api = createApi({ store, logger: quiet })
+  const api = createApi({ store, logger: quiet, ...(options.api ?? {}) })
   let server = null
   let base = null
 
