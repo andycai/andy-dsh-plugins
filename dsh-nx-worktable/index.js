@@ -1,13 +1,14 @@
 /**
  * Host half of the Worktable bundle.
  *
- * It owns the durable worktable document and serves it to the browser under
+ * It owns the durable workbench document and serves it to the browser under
  * `/_nx-worktable/api`. WebServer admits that prefix with the `required`
- * policy, so the API is reachable only by an authenticated DSH page -- the
- * right boundary for a personal container of projects and conversation links.
+ * policy, so the API is reachable only by an authenticated DSH page — the right
+ * boundary for the record of which workbenches the user added and which
+ * conversations belong to them.
  *
- * The browser half (`client.js`) renders the sidebar entry, the worktable page
- * and the session badge. It never writes the state file itself.
+ * The browser half (`client.js`) renders the sidebar entry, the page, the
+ * docked seat and the row mark. It never writes the state file itself.
  */
 
 import { WorktableStore } from './lib/store.js'
@@ -37,13 +38,17 @@ export async function apply(ctx, config) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
     path: API_PREFIX,
-    // Stated rather than inherited: this prefix reads and writes the user's
-    // project and conversation links, so anonymous admission would be a bug.
+    // Stated rather than inherited: this prefix reads and writes which
+    // conversations belong to which workbench, so anonymous admission would be
+    // a bug.
     auth: 'required',
     handler: (req, res) => api.handle(req, res),
   }), 'nx-worktable: api')
 
   ctx.effect(() => () => store.close(), 'nx-worktable: shutdown')
 
-  logger.info(`nx-worktable: ${String(store.state.worktables.length)} worktable(s) · ${store.file}`)
+  const state = store.state
+  logger.info(
+    `nx-worktable: ${String(state.added.length)} added · ${String(Object.keys(state.sessionBindings).length)} claimed · ${store.file}`,
+  )
 }
