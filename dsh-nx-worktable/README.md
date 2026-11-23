@@ -104,6 +104,27 @@ package name and its panel renders with the props the frame passes.
 
 Nothing is uploaded anywhere, and the template ships no network code.
 
+## Checking a workbench
+
+Before installing — and any time a package misbehaves — **Check this folder**
+runs a read-only inspection (`POST /_nx-worktable/api/author/check`) and reports
+findings with what to fix. Every rule exists because it cost time while building
+this frame:
+
+| Finding | Why it matters |
+| --- | --- |
+| `undeclared-service` | reads `ctx.x` without declaring it; Cordis throws in `apply` and the *whole* client half vanishes with no trace in the plugin list |
+| `files-client` | the `files` list omits the browser half, so a published package installs and registers nothing |
+| `id-not-package` | the descriptor id differs from the package name; the frame persists ownership under the package name |
+| `no-effect` | `register()` is not wrapped in `ctx.effect()`, so the workbench is not removed when the plugin unloads |
+| `locale-parity` | a locale is missing a key, so the user sees `undefined` |
+| `patch-missing`, `manifest-*` | the Host never loads the row, or the browser never loads the half |
+
+The check reads the package on disk: it installs nothing, activates nothing, and
+writes nothing. Errors block use; warnings do not. Both this bundle's own
+template and the renovation port pass it, which is what keeps the rules honest —
+the test suite fails if either stops passing.
+
 ## When a workbench does not appear
 
 A plugin that fails in its own `apply` leaves no trace in the Host's plugin
@@ -239,7 +260,7 @@ per-workbench state is validated against the previous document.
 ## Verify
 
 ```sh
-npm test                          # host entry, catalog, market, store, HTTP API, client, end-to-end (99 tests)
+npm test                          # host entry, catalog, market, store, HTTP API, client, end-to-end (115 tests)
 node tests/render.client.mjs --react <node_modules with react + react-dom>
 node tests/mount.client.mjs --modules <node_modules with react, react-dom and jsdom>
 ```

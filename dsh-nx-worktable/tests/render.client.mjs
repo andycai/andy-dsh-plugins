@@ -392,6 +392,7 @@ check('page (author view)', h(byName('main').component, {
   ['包名', true],
   ['选择保存位置', true],
   ['生成包', true],
+  ['检查这个目录', true],
 ])
 
 /* 8. A provider that unregisters while added leaves an honest page. */

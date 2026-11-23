@@ -176,6 +176,22 @@ export function createApi({ store, logger, bundles, market, authoring }) {
       return
     }
 
+    // POST /author/check { dir, knownWorkbenchIds? } — inspect a package without
+    // installing it. Read-only: the doctor writes nothing.
+    if (segments.length === 2 && segments[0] === 'author' && segments[1] === 'check') {
+      if (method !== 'POST') throw methodNotAllowed('POST')
+      if (authoring === undefined) throw new WorktableError('no-authoring', 'this build has no authoring surface', 503)
+      const body = await readJson(req)
+      const known = Array.isArray(body.knownWorkbenchIds)
+        ? body.knownWorkbenchIds.filter(entry => typeof entry === 'string')
+        : []
+      sendJson(res, 200, {
+        ok: true,
+        result: await authoring.check(requiredString(body, 'dir'), { knownWorkbenchIds: known }),
+      })
+      return
+    }
+
     // POST /author/install { dir, approvedBuilds? } — install a package the user
     // chose, through the same manager path a published install uses.
     if (segments.length === 2 && segments[0] === 'author' && segments[1] === 'install') {

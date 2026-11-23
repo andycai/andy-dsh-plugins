@@ -12,6 +12,7 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { ScaffoldError, createWorkbench, looksLikeWorkbench, readTemplateValues } from './scaffold.js'
+import { checkWorkbench } from './doctor.js'
 
 /** Documents this bundle can serve. */
 const DOCUMENTS = {
@@ -53,6 +54,18 @@ export function createAuthoring(deps) {
       const { targetDir, ...rest } = input ?? {}
       const values = readTemplateValues(rest)
       return await createWorkbench({ templateDir, targetDir, values })
+    },
+
+    /**
+     * Check a workbench package without installing it.
+     * @param {string} dir - absolute package directory.
+     * @param {{ knownWorkbenchIds?: readonly string[] }} [options] - extra context.
+     * @returns {Promise<object>} the report.
+     */
+    async check(dir, options = {}) {
+      return await checkWorkbench(dir, {
+        knownWorkbenchIds: Array.isArray(options.knownWorkbenchIds) ? options.knownWorkbenchIds : [],
+      })
     },
 
     /**

@@ -289,6 +289,33 @@ test('the authoring routes serve the guide and reach the authoring surface', asy
   assert.deepEqual(installed, [{ dir: '/tmp/made', options: { approvedBuilds: ['esbuild'] } }])
 })
 
+test('the check route inspects a package without installing it', async t => {
+  const checked = []
+  const authoring = {
+    async document() { return undefined },
+    async create() { return {} },
+    async check(dir, options) {
+      checked.push({ dir, options })
+      return { dir, name: 'pkg', ok: false, findings: [{ level: 'error', code: 'no-register', message: 'x' }] }
+    },
+    async install() { return {} },
+  }
+  const runtime = await makeRuntime({ api: { authoring } })
+  t.after(runtime.cleanup)
+
+  const res = await call(runtime.base, '/author/check', {
+    method: 'POST',
+    body: { dir: '/tmp/pkg', knownWorkbenchIds: ['a', 7] },
+  })
+  assert.equal(res.status, 200)
+  assert.equal(res.value.result.ok, false)
+  assert.equal(res.value.result.findings[0].code, 'no-register')
+  assert.deepEqual(checked, [{ dir: '/tmp/pkg', options: { knownWorkbenchIds: ['a'] } }])
+
+  assert.equal((await call(runtime.base, '/author/check', { method: 'POST', body: {} })).status, 400)
+  assert.equal((await call(runtime.base, '/author/check')).status, 405)
+})
+
 test('the authoring routes validate their payload and method', async t => {
   const authoring = {
     async document() { return { body: '', type: 'text/plain' } },

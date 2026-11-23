@@ -149,6 +149,14 @@ window.__ModuleLoader__.load({
       authorPickCancelled: '未选择位置，没有生成任何文件。',
       authorExists: '该位置已经存在文件，请换一个空目录或新文件夹。',
       authorNotWorkbench: '这个目录不是工作台包（缺少 package.json 里的 dsh.bundle.patch）。',
+      checkTitle: '体检',
+      checkRun: '检查这个目录',
+      checking: '正在检查…',
+      checkPass: '没有发现问题。',
+      checkFail: '{n} 个错误需要修',
+      checkWarn: '{n} 条提醒',
+      checkError: '错误',
+      checkWarning: '提醒',
       installUnknown: '暂时无法确认安装结果，请刷新后查看已安装列表。',
       diagnosticsTitle: '{n} 个工作台有问题',
       diagnosticsBody: '注册或渲染失败的工作台不会出现在侧栏切换里。把下面的原因交给开发助手即可定位。',
@@ -264,6 +272,14 @@ window.__ModuleLoader__.load({
       authorPickCancelled: 'No location was chosen, so nothing was created.',
       authorExists: 'That location already has files. Choose an empty folder or a new one.',
       authorNotWorkbench: 'That folder is not a workbench package: its package.json has no dsh.bundle.patch.',
+      checkTitle: 'Check',
+      checkRun: 'Check this folder',
+      checking: 'Checking…',
+      checkPass: 'No problems found.',
+      checkFail: '{n} error(s) to fix',
+      checkWarn: '{n} warning(s)',
+      checkError: 'Error',
+      checkWarning: 'Warning',
       installUnknown: 'The installation result is unconfirmed. Refresh and check Installed.',
       diagnosticsTitle: '{n} workbench problem(s)',
       diagnosticsBody: 'A workbench that failed to register or render is missing from the sidebar switcher. Hand the reasons below to your development assistant.',
@@ -642,6 +658,13 @@ window.__ModuleLoader__.load({
         /** Install a workbench package from a directory the user picked. */
         installFromDirectory(dir, options) {
           return mutate('/author/install', { method: 'POST', body: { dir, ...(options ?? {}) } })
+        },
+        /** Inspect a workbench package without installing it. */
+        checkWorkbench(dir, knownIds) {
+          return mutate('/author/check', {
+            method: 'POST',
+            body: { dir, knownWorkbenchIds: Array.isArray(knownIds) ? knownIds : [] },
+          })
         },
         subscribe(listener) {
           listeners.add(listener)
@@ -1323,6 +1346,7 @@ window.__ModuleLoader__.load({
       const [guide, setGuide] = useState(null)
       const [showGuide, setShowGuide] = useState(false)
       const [notice, setNoticeLocal] = useState(null)
+      const [report, setReport] = useState(null)
 
       const pick = useCallback(async () => {
         setFailure(null)
@@ -1377,6 +1401,30 @@ window.__ModuleLoader__.load({
           setBusy(null)
         }
       }, [created, onNotice, service, t])
+
+      /**
+       * Check the package without installing it. This is the step that catches
+       * an undeclared service read — the defect that makes a plugin's whole
+       * client half disappear with no trace in the plugin list.
+       */
+      const check = useCallback(async () => {
+        const dir = targetDir ?? created
+        if (dir === null) {
+          setFailure(t('authorNeedDir'))
+          return
+        }
+        setBusy('check')
+        setFailure(null)
+        setReport(null)
+        try {
+          const value = await service.checkWorkbench(dir, service.providers.map(entry => entry.id))
+          setReport(value.result)
+        } catch (error) {
+          setFailure(errorText(t, error))
+        } finally {
+          setBusy(null)
+        }
+      }, [created, service, t, targetDir])
 
       const toggleGuide = useCallback(async () => {
         if (showGuide) {
@@ -1462,6 +1510,43 @@ window.__ModuleLoader__.load({
                 onClick: () => void install(),
               }, busy === 'install' ? t('authorInstalling') : t('authorInstall')),
           ),
+        ),
+        h('section', { className: 'nxw-card' },
+          h('div', { className: 'nxw-card-head' },
+            h('h2', { className: 'nxw-card-title' }, t('checkTitle')),
+            h('button', {
+              type: 'button', className: 'nxw-btn',
+              disabled: busy !== null || (targetDir === null && created === null),
+              onClick: () => void check(),
+            }, busy === 'check' ? t('checking') : t('checkRun')),
+          ),
+          report === null
+            ? null
+            : h(React.Fragment, null,
+              h('p', {
+                className: report.ok ? 'nxw-note' : 'nxw-error',
+                role: report.ok ? 'status' : 'alert',
+              }, (() => {
+                const errors = report.findings.filter(entry => entry.level === 'error').length
+                const warnings = report.findings.length - errors
+                const parts = []
+                if (errors > 0) parts.push(t('checkFail', { n: errors }))
+                if (warnings > 0) parts.push(t('checkWarn', { n: warnings }))
+                return parts.length === 0 ? t('checkPass') : parts.join(' · ')
+              })()),
+              report.findings.length === 0
+                ? null
+                : h('div', { className: 'nxw-list' }, report.findings.map((entry, index) => h('div', {
+                  className: 'nxw-row',
+                  key: `${entry.code}-${String(index)}`,
+                },
+                  h('div', { className: 'nxw-row-main' },
+                    h('span', { className: 'nxw-row-title' },
+                      `${entry.level === 'error' ? t('checkError') : t('checkWarning')} · ${entry.code}`),
+                    h('span', { className: 'nxw-row-meta', style: { whiteSpace: 'normal' } }, entry.message),
+                  ),
+                ))),
+            ),
         ),
         view.failure === null ? null : h('p', { className: 'nxw-error' }, view.failure),
       )

@@ -153,6 +153,7 @@ let installAnswer = {
 }
 
 let createAnswer = { status: 200, body: input => ({ ok: true, result: { dir: input.targetDir, files: ['client.js'], name: input.name } }) }
+let checkAnswer = { ok: true, result: { dir: '/tmp/chosen-dir', name: 'my-workbench', ok: true, findings: [] } }
 let installFromDirAnswer = { ok: true, result: { dir: '/tmp/made', change: { application: 'applied', stage: 'install', changed: true, target: '/tmp/made' } } }
 
 const APPLIED = { ok: true, result: { name: 'demo.workbench', change: { application: 'applied', stage: 'install', changed: true, target: 'demo.workbench' } } }
@@ -172,6 +173,9 @@ win.fetch = async (url, init = {}) => {
     const body = JSON.parse(init.body)
     const answer = createAnswer
     return { ok: true, status: answer.status, text: async () => JSON.stringify(answer.body(body)) }
+  }
+  if (pathname === '/author/check') {
+    return { ok: true, status: 200, text: async () => JSON.stringify(checkAnswer) }
   }
   if (pathname === '/author/install') {
     return { ok: true, status: 200, text: async () => JSON.stringify(installFromDirAnswer) }
@@ -483,6 +487,31 @@ const dirInstall = requests.filter(request => request.pathname === '/author/inst
 expect('the generated folder is installed through the manager',
   dirInstall !== undefined && JSON.parse(dirInstall.init.body).dir === '/tmp/chosen-dir',
   String(dirInstall?.init?.body))
+
+/* 6f. The check reports findings the author can act on. */
+checkAnswer = {
+  ok: true,
+  result: {
+    dir: '/tmp/chosen-dir',
+    name: 'my-workbench',
+    ok: false,
+    findings: [
+      { level: 'error', code: 'undeclared-service', message: 'reads ctx.workbenches without declaring it' },
+      { level: 'warn', code: 'no-effect', message: 'register() is not wrapped in ctx.effect()' },
+    ],
+  },
+}
+await click(buttonByText('检查这个目录'))
+const checkRequest = requests.filter(request => request.pathname === '/author/check').at(-1)
+expect('the check names the chosen directory',
+  checkRequest !== undefined && JSON.parse(checkRequest.init.body).dir === '/tmp/chosen-dir',
+  String(checkRequest?.init?.body))
+expect('the failing check is reported with the reason',
+  text().includes('undeclared-service') && text().includes('ctx.workbenches'),
+  text().slice(-400))
+expect('errors and warnings are counted apart',
+  text().includes('1 个错误需要修') && text().includes('1 条提醒'), text().slice(-300))
+checkAnswer = { ok: true, result: { dir: '/tmp/chosen-dir', name: 'my-workbench', ok: true, findings: [] } }
 
 // An occupied destination is explained, not retried blindly.
 createAnswer = { status: 409, body: () => ({ ok: false, error: { code: 'target-exists', message: 'exists' } }) }
