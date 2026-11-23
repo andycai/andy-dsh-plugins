@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Worktable",
+    "description": "Adds a Worktable entry to the sidebar: one container for worktables, projects, recent conversations and activity. Create a worktable, add projects, and start a conversation from it; a small badge marks the conversations that belong to one. Other plugins can contribute business panels through the Worktable registration API. State is stored in data/nx-worktable under the DSH home and is kept when the bundle is removed."
+  },
+  "panel": "Worktable"
+}

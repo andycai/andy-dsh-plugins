@@ -1,0 +1,49 @@
+{
+  "name": "dsh-nx-worktable",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A Worktable entry for the DSH sidebar: worktables, projects, bound conversations and recent activity in one container, with a registration API other plugins can extend.",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib/*.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-session"
+      ]
+    }
+  },
+  "engines": {
+    "dsh": "^0.2.2-rc.5"
+  },
+  "scripts": {
+    "test": "node --test --test-timeout=30000 \"tests/*.test.js\"",
+    "verify:render": "node tests/render.client.mjs",
+    "verify:mount": "node tests/mount.client.mjs"
+  },
+  "license": "MIT"
+}

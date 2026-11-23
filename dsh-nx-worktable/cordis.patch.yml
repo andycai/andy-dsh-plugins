@@ -1,0 +1,6 @@
+# Host half of the Worktable bundle. The row owns the worktable store and the
+# browser API under /_nx-worktable; the same package's client module adds the
+# sidebar entry, the worktable page and the session-boundary badge.
+- insert:
+    - id: nx-worktable
+      name: dsh-nx-worktable
