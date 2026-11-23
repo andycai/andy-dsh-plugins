@@ -300,6 +300,50 @@ window.__ModuleLoader__.load({
       refreshFacts: 'Refresh installation facts',
     }
 
+    /* ---- the plugin's stylesheet --------------------------------------- */
+
+    /** Identifies this plugin's sheet in `document.head`. */
+    const STYLE_ID = 'nx-worktable: styles'
+
+    /** Live mounts that need the sheet; it leaves with the last one. */
+    let styleUsers = 0
+
+    /**
+     * Install the stylesheet in `document.head`, once.
+     *
+     * Every surface used to render its own `<style>` child: three copies of the
+     * same 9 KB sheet, a full style recalculation whenever the page changed
+     * views, and — for the session row mark — no styles at all unless the page
+     * happened to be open. One sheet in the head fixes all three: it is there
+     * whichever surface mounts first, and it never moves.
+     */
+    function installStyles() {
+      if (typeof document === 'undefined') return () => {}
+      styleUsers += 1
+      let element = document.querySelector(`style[data-nxw="${STYLE_ID}"]`)
+      if (element === null) {
+        element = document.createElement('style')
+        element.setAttribute('data-nxw', STYLE_ID)
+        element.textContent = STYLES
+        document.head.appendChild(element)
+      }
+      let released = false
+      return () => {
+        if (released) return
+        released = true
+        styleUsers -= 1
+        if (styleUsers <= 0) {
+          element.remove()
+          styleUsers = 0
+        }
+      }
+    }
+
+    /** Keep the stylesheet installed for this component's lifetime. */
+    function useFrameStyles() {
+      useEffect(() => installStyles(), [])
+    }
+
     /**
      * How much of the page a workbench's panel gets.
      *
@@ -385,6 +429,13 @@ window.__ModuleLoader__.load({
 .nxw-item-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--dsw-alias-label-secondary); }
 .nxw-pin { flex: none; font-size: 11px; color: var(--dsw-alias-label-secondary); }
 .nxw-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+.nxw-sk { flex: 1 1 auto; min-height: 0; display: grid; gap: 12px; align-content: start; padding: 20px clamp(14px, 3vw, 36px); }
+.nxw-sk-bar { display: block; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); animation: nxw-sk-pulse 1.6s ease-in-out infinite; }
+.nxw-sk-card { display: grid; gap: 9px; padding: 16px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 13px; background: var(--dsw-alias-bg-layer-1); }
+@keyframes nxw-sk-pulse { 0%, 100% { opacity: 1 } 50% { opacity: .45 } }
+@media (prefers-reduced-motion: reduce) { .nxw-sk-bar { animation: none } }
+.nxw-pane { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.nxw-pane[hidden] { display: none; }
 .nxw-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .nxw-inner { width: 100%; max-width: 980px; margin: 0 auto; padding: 20px clamp(14px, 3vw, 36px) 48px; box-sizing: border-box; display: grid; gap: 16px; }
 .nxw-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
@@ -1619,6 +1670,7 @@ window.__ModuleLoader__.load({
     let rememberedPane = 'workbench'
 
     function WorktablePage({ service, nav, t, initialPane, useSessions, useWorkspaces }) {
+      useFrameStyles()
       const view = useWorktables(service)
       const sessionsList = useSessions(list => list)
       const workspaceState = useWorkspaces(list => list)
@@ -1633,6 +1685,11 @@ window.__ModuleLoader__.load({
       // Which of the page's three views is in front. The rail switches it; the
       // docked seat always shows a workbench.
       const [pane, setPane] = useState(initialPane ?? rememberedPane)
+      // A view that has been shown stays mounted and is hidden instead. Switching
+      // views must not throw away a panel's own state, and a business panel can
+      // be expensive to build. Nothing mounts before its first visit, so this
+      // costs no request the user did not ask for.
+      const [visited, setVisited] = useState(() => new Set([initialPane ?? rememberedPane]))
       const [notices, setNotices] = useState([])
       // A `none` frame hides the rail so the panel owns the page. This is the
       // user's way back to the frame's own navigation, and it is a toggle
@@ -1697,6 +1754,7 @@ window.__ModuleLoader__.load({
       const choosePane = useCallback(next => {
         rememberedPane = next
         setPane(next)
+        setVisited(current => (current.has(next) ? current : new Set([...current, next])))
       }, [])
 
       // The chrome toggle belongs to the `none` panel in front; switching away
@@ -1731,25 +1789,44 @@ window.__ModuleLoader__.load({
         h(DiagnosticBanner, { t, diagnostics, service, onRefresh: refreshFacts, refreshing }),
       )
 
-      const loading = () => h('div', { className: 'nxw-center' },
-        h('div', { className: 'nxw-center-card' },
-          h('h1', { className: 'nxw-title' }, t('title')),
-          view.failure === null
-            ? h('p', { className: 'nxw-muted' }, t('loading'))
-            : h(React.Fragment, null,
+      /**
+       * First paint, before the document arrives.
+       *
+       * A skeleton rather than one line of text: the frame knows the shape it is
+       * about to draw, so the page does not jump when it does.
+       */
+      const loading = () => {
+        if (view.failure !== null) {
+          return h('div', { className: 'nxw-center' },
+            h('div', { className: 'nxw-center-card' },
+              h('h1', { className: 'nxw-title' }, t('title')),
               h('p', { className: 'nxw-error' }, t('loadFailed')),
               h('p', { className: 'nxw-muted nxw-small' }, view.failure),
               h('button', { type: 'button', className: 'nxw-btn', onClick: () => { void service.load().catch(() => {}) } }, t('retry')),
             ),
-        ),
-      )
+          )
+        }
+        const bar = (width, height) => h('span', { className: 'nxw-sk-bar', style: { width, height } })
+        return h('div', { className: 'nxw-sk', 'aria-busy': 'true', 'role': 'status', 'aria-label': t('loading') },
+          bar('42%', '13px'),
+          h('div', { className: 'nxw-sk-card' },
+            bar('58%', '12px'),
+            bar('92%', '10px'),
+            bar('74%', '10px'),
+          ),
+          h('div', { className: 'nxw-sk-card' },
+            bar('36%', '12px'),
+            bar('86%', '10px'),
+          ),
+        )
+      }
 
       /* ---- the other views ------------------------------------------------ */
 
       /** Market, Installed and Make a workbench. */
-      const otherPane = () => h('div', { className: 'nxw-scroll' },
+      const otherPane = which => h('div', { className: 'nxw-scroll' },
         h('div', { style: { padding: '12px clamp(14px, 3vw, 36px) 0', display: 'grid', gap: 8 } }, pageNotices()),
-        pane === 'market'
+        which === 'market'
           ? h(MarketView, {
             t,
             service,
@@ -1763,7 +1840,7 @@ window.__ModuleLoader__.load({
             onNotice: notify,
             onAuthor: () => choosePane('author'),
           })
-          : pane === 'installed'
+          : which === 'installed'
             ? h(InstalledView, { t, service })
             : h(AuthorView, { t, service, nav, onNotice: notify }),
       )
@@ -1952,10 +2029,16 @@ window.__ModuleLoader__.load({
       const railHidden = pane === 'workbench' && active?.frame === 'none' && !chromeOpen
 
       return h('div', { className: 'nxw-root' },
-        h('style', null, STYLES),
         railHidden ? null : rail(),
         h('div', { className: 'nxw-main' },
-          pane === 'workbench' ? workbenchPane() : otherPane(),
+          [...visited].map(which => h('div', {
+            key: which,
+            className: 'nxw-pane',
+            // `hidden` keeps a stale view out of the tab order and off the
+            // accessibility tree; the stylesheet makes sure it also leaves the
+            // layout, since a class that sets `display` would otherwise win.
+            hidden: which !== pane,
+          }, which === 'workbench' ? workbenchPane() : otherPane(which))),
         ),
         confirmRemove && active !== undefined
           ? h(ConfirmDialog, {
@@ -1982,6 +2065,7 @@ window.__ModuleLoader__.load({
      * The conversation column stays the Host's own.
      */
     function WorkbenchTab({ service, nav, t, sessionId }) {
+      useFrameStyles()
       const view = useWorktables(service)
       useEffect(() => { void service.load().catch(() => {}) }, [service])
       const state = view.state
@@ -1995,13 +2079,11 @@ window.__ModuleLoader__.load({
 
       if (state === null) {
         return h('div', { className: 'nxw-tabpane' },
-          h('style', null, STYLES),
           h('div', { className: 'nxw-center' }, h('p', { className: 'nxw-muted' }, t('loading'))),
         )
       }
       if (active === undefined) {
         return h('div', { className: 'nxw-tabpane' },
-          h('style', null, STYLES),
           h('div', { className: 'nxw-center' },
             h('div', { className: 'nxw-center-card' },
               h('p', { className: 'nxw-muted' }, t('emptyBody')),
@@ -2011,7 +2093,6 @@ window.__ModuleLoader__.load({
         )
       }
       return h('div', { className: 'nxw-tabpane' },
-        h('style', null, STYLES),
         h('div', { className: 'nxw-tabpane-head' },
           h('label', { className: 'nxw-field' },
             h('span', { className: 'nxw-label' }, t('switcher')),
@@ -2051,6 +2132,9 @@ window.__ModuleLoader__.load({
 
     /** The owner mark on a conversation row; an unowned row renders nothing. */
     function SessionWorkbenchMark({ service, sessionId, t }) {
+      // The badge is styled by the shared sheet; nothing else on this surface
+      // installs it, and the page may not be mounted at all.
+      useFrameStyles()
       useWorktables(service)
       useEffect(() => {
         if (service.state === null) void service.load().catch(() => {})

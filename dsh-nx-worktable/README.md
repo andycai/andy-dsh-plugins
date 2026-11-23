@@ -281,6 +281,25 @@ Everything else follows the reference: workbenches are registered apps, panels
 are hosted rather than reimplemented, ownership is a one-time claim, and
 per-workbench state is validated against the previous document.
 
+## Cost of a mount
+
+Three things in the page were paying for themselves more than once, and all three
+are measurable:
+
+- **One stylesheet, not one per surface.** Every surface used to render its own
+  `<style>` child — three copies of the same 9 KB sheet, a full style
+  recalculation whenever the view changed, and *no* styles for the session row
+  mark unless the page happened to be open. The sheet now lives in
+  `document.head`, installed by whichever surface mounts first and removed with
+  the last.
+- **A view is hidden, not unmounted.** Switching to Market and back used to
+  rebuild the panel: a business panel pays its construction cost again, and a
+  ported page re-parses its whole document. Visited views stay mounted under
+  `hidden`, so 40 view switches mount the panel once (`mounts 1 → 1`) at about
+  2.4 ms per switch.
+- **A skeleton, not a line of text.** The frame knows the shape it is about to
+  draw, so the first paint does not jump when the document arrives.
+
 ## Verify
 
 ```sh

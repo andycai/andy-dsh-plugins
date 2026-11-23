@@ -267,13 +267,20 @@ const service = provided.workbenches
 await act(async () => { await service.load() })
 
 // A plugin registers its business panel, as a real workbench plugin would.
+/** Why the demo panel counts its own mounts: see section 8. */
+let demoMounts = 0
+const panelMounts = () => demoMounts
+
 const disposeDemo = service.register(
   { id: WS, title: '演示工作台', description: '演示用' },
-  ({ workbench, actions }) => React.createElement('div', null,
-    React.createElement('span', { className: 'demo-id' }, `DEMO:${workbench.id}`),
-    React.createElement('span', { className: 'demo-actions' },
-      `sessions:${String(actions.sessions.length)}|note:${actions.note}|session:${String(actions.sessionId)}`),
-  ),
+  ({ workbench, actions }) => {
+    React.useEffect(() => { demoMounts += 1; return () => { demoMounts -= 1 } }, [])
+    return React.createElement('div', null,
+      React.createElement('span', { className: 'demo-id' }, `DEMO:${workbench.id}`),
+      React.createElement('span', { className: 'demo-actions' },
+        `sessions:${String(actions.sessions.length)}|note:${actions.note}|session:${String(actions.sessionId)}`),
+    )
+  },
 )
 
 /* ------------------------------------------------------------------ */
@@ -602,6 +609,14 @@ await marketIn({ added: ['frame.workbench'], active: 'frame.workbench' }, 'full-
 await marketIn({ added: [], active: null }, 'nothing added')
 await marketIn({ added: [WS], active: WS }, 'ordinary workbench active')
 
+// A view is hidden, not unmounted: the panel keeps its own state and its
+// construction cost is paid once.
+const mountsBefore = panelMounts()
+await click(buttonByText('市场'))
+await click(buttonByText('我的工作台'))
+expect('switching views does not remount the panel', panelMounts() === mountsBefore,
+  `${String(mountsBefore)} -> ${String(panelMounts())}`)
+
 // Adding from the market goes back to the workbench view, so the user sees the
 // thing they just added instead of a list.
 served = stateWith({ added: [], active: null })
@@ -645,7 +660,43 @@ await act(async () => { await service.load() })
 /* Dispose everything the plugin registered.                           */
 /* ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ */
+/* 9. One stylesheet for the whole plugin, owned by the document.      */
+/*                                                                     */
+/* Each surface used to render its own <style> child: three copies of  */
+/* the same sheet, a style recalculation on every view change, and no  */
+/* styles at all for the session row mark until the page was opened.   */
+/* ------------------------------------------------------------------ */
+
 await act(async () => { root.unmount() })
+const sheetAfterPage = win.document.querySelectorAll('style[data-nxw]').length
+expect('the sheet leaves with the last surface that needed it', sheetAfterPage === 0, String(sheetAfterPage))
+
+const mark = registrations.find(entry => entry.options.name === 'sidebar.session.row.trailing')
+expect('the row mark is registered', mark !== undefined, 'no row-mark registration')
+if (mark !== undefined) {
+  served = stateWith({ added: [WS], active: WS, sessionBindings: { 'sess-bound-1': WS }, recentSessions: { [WS]: 'sess-bound-1' } })
+  await act(async () => { await service.load() })
+  const markHost = win.document.createElement('div')
+  win.document.body.appendChild(markHost)
+  const markRoot = ReactDomClient.createRoot(markHost)
+  await act(async () => {
+    // The slot owner supplies the session; `inject()` carries the service.
+    markRoot.render(React.createElement(mark.component, {
+      ...mark.options.inject(),
+      sessionId: 'sess-bound-1',
+    }))
+  })
+  expect('the row mark renders its badge alone', markHost.textContent !== undefined && markHost.querySelector('.nxw-badge') !== null,
+    markHost.innerHTML.slice(0, 120))
+  expect('and installs the sheet nobody else mounted', win.document.querySelectorAll('style[data-nxw]').length === 1,
+    String(win.document.querySelectorAll('style[data-nxw]').length))
+  await act(async () => { markRoot.unmount() })
+  markHost.remove()
+  expect('the sheet goes when it is no longer needed', win.document.querySelectorAll('style[data-nxw]').length === 0,
+    String(win.document.querySelectorAll('style[data-nxw]').length))
+}
+
 disposeDemo()
 for (const effect of effects.reverse()) effect?.()
 

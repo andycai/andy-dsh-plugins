@@ -240,7 +240,12 @@ const pageProps = () => ({
 })
 
 /* 1. Loading, before the first read. */
-check('page (loading)', h(byName('main').component, pageProps()), [['正在读取工作台', true]])
+// A skeleton, not a line of text: the frame knows the shape it is about to draw.
+check('page (loading)', h(byName('main').component, pageProps()), [
+  ['nxw-sk', true],
+  ['aria-busy="true"', true],
+  ['正在读取工作台', true],
+])
 
 /* 2. A frame with no workbench plugin at all. */
 served = stateWith()
