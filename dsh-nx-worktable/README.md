@@ -57,15 +57,26 @@ everything below it. That is the slot a real business app needs.
 ## Register a workbench
 
 ```js
-ctx.effect(() => ctx.get('workbenches').register({
-  id: 'my-plugin',              // required: the registering plugin's package name
-  title: 'Reviews',             // sidebars and page titles
-  description: 'Pending reviews',
-  icon: 'book',                 // a glyph name, or a React component
-  layout: { businessSide: 'right', businessWidth: 0.36 },  // as in Desktop
-  customFrame: false,
-}, ReviewsPanel), 'my-plugin: workbench')
+// In your client module: declaring the service is what makes the plugin wait
+// for this frame instead of throwing when it is not installed yet.
+return {
+  inject: ['workbenches', 'locale'],
+  apply(ctx) {
+    ctx.effect(() => ctx.workbenches.register({
+      id: 'my-plugin',              // required: the registering plugin's package name
+      title: 'Reviews',             // sidebars and page titles
+      description: 'Pending reviews',
+      icon: 'book',                 // a glyph name, or a React component
+      layout: { businessSide: 'right', businessWidth: 0.36 },  // as in Desktop
+      customFrame: false,
+    }, ReviewsPanel), 'my-plugin: workbench')
+  },
+}
 ```
+
+Read `ctx.workbenches`, never `ctx.get('workbenches')`: a declared service is
+guaranteed to exist when `apply` runs, while a probe can come back empty and
+leave a silently missing workbench.
 
 `id` is required here, unlike Desktop: a browser module cannot see which package
 called it, so identity is declared instead of derived, and the Host keys the
