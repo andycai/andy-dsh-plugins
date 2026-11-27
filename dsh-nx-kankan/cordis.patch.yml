@@ -1,0 +1,10 @@
+# One Host row. Kankan owns a durable board document and the HTTP route that
+# reads and writes it, so this row has real behaviour rather than an empty
+# `apply`.
+#
+# Optional row config:
+#   dataDir  where the board document lives (default <DSH_HOME>/data/dsh-nx-kankan)
+#
+- insert:
+    - id: dsh-nx-kankan
+      name: dsh-nx-kankan
