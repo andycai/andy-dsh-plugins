@@ -4,6 +4,7 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { emptyState } from '../lib/store.js'
 import { call, makeRuntime } from './helpers.js'
 
 const WS = 'demo.workbench'
@@ -14,17 +15,7 @@ test('GET /state returns the empty reference document', async t => {
   const { status, value } = await call(runtime.base, '/state')
   assert.equal(status, 200)
   assert.equal(value.ok, true)
-  assert.deepEqual(value.state, {
-    version: 1,
-    added: [],
-    pinned: [],
-    favorites: [],
-    active: null,
-    sessionBindings: {},
-    recentSessions: {},
-    notes: {},
-    hiddenWorkspaces: {},
-  })
+  assert.deepEqual(value.state, emptyState())
 })
 
 test('GET /health summarises the document', async t => {

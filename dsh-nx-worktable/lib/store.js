@@ -14,6 +14,8 @@
  *   recentSessions   workbench id -> the session it last opened
  *   notes            workbench id -> free text the workbench keeps
  *   hiddenWorkspaces workbench id -> workspaces hidden inside that workbench
+ *   folders          workbench id -> the project folder it works in ("", cleared)
+ *   acks             session id -> the opaque acknowledgement identity the user saw
  *
  * Two rules matter more than the fields:
  *
@@ -21,8 +23,17 @@
  *    that owner. Rebinding, or silently adopting an ordinary session into a
  *    workbench, is refused rather than written.
  * 2. **Removing a workbench preserves what the user would otherwise lose.**
- *    Notes, workspace visibility and the session bindings stay, so re-adding
- *    the same workbench restores its place.
+ *    Notes, workspace visibility, the project folder and the session bindings
+ *    stay, so re-adding the same workbench restores its place.
+ *
+ * Two fields are here because the frame cannot derive them and a browser
+ * cannot be trusted with them:
+ *
+ * - `folders` is a path. It decides where a workbench's new conversations and
+ *   generated files land, so it belongs to the Host, not to localStorage.
+ * - `acks` is what the user has already seen. It is stored as the *identity*
+ *   of the state that was seen — never as the question, the answer or any
+ *   conversation text — so a replacement question lights up again.
  *
  * Writes are debounced and atomic (write-then-rename). A document that cannot
  * be read is quarantined instead of being overwritten.
@@ -40,6 +51,10 @@ export const MAX_STATE_BYTES = 1024 * 1024
 
 const IDENTITY = /^[a-zA-Z0-9][a-zA-Z0-9._:@/-]{0,199}$/
 const MAX_NOTE = 200_000
+/** Longest folder path accepted. Windows' own limit is 32k; this is a sanity cap. */
+const MAX_FOLDER = 4096
+/** Longest acknowledgement identity accepted. It is an opaque key, not prose. */
+const MAX_ACK = 512
 const RESERVED = new Set(['__proto__', 'prototype', 'constructor'])
 
 /** A rejected store operation with a stable code and HTTP status. */
@@ -103,7 +118,26 @@ export function emptyState() {
     recentSessions: {},
     notes: {},
     hiddenWorkspaces: {},
+    folders: {},
+    acks: {},
   }
+}
+
+/**
+ * Fill in fields a document written by an older build does not have.
+ *
+ * Migration is additive: a field that is absent gets its default, and every
+ * field that is present is left alone so `validateState` still decides whether
+ * it is acceptable. Without this, adding a field would quarantine every
+ * existing document — the opposite of preserving the user's data.
+ *
+ * @param {unknown} value - parsed document.
+ * @returns {unknown} the document with defaults filled in.
+ */
+export function migrateState(value) {
+  if (!isObject(value) || value.version !== STATE_VERSION) return value
+  const migrated = { ...emptyState(), ...value }
+  return migrated
 }
 
 const uniqueIds = value => Array.isArray(value)
@@ -152,6 +186,23 @@ export function validateState(value, previous) {
     || !Object.entries(value.hiddenWorkspaces).every(([owner, list]) => IDENTITY.test(owner) && uniqueIds(list))) {
     fail('invalid-state', 'Invalid hiddenWorkspaces.')
   }
+  // A folder is an absolute path or the empty string, which is how "cleared"
+  // is stored: the key survives so the preservation rule below stays honest.
+  if (!isObject(value.folders)
+    || !Object.entries(value.folders).every(([owner, folder]) => IDENTITY.test(owner)
+      && typeof folder === 'string'
+      && folder.length <= MAX_FOLDER
+      && !folder.includes('\0')
+      && (folder === '' || path.isAbsolute(folder)))) {
+    fail('invalid-state', 'Invalid folders.')
+  }
+  if (!isObject(value.acks)
+    || !Object.entries(value.acks).every(([session, identity]) => IDENTITY.test(session)
+      && typeof identity === 'string'
+      && identity.length > 0
+      && identity.length <= MAX_ACK)) {
+    fail('invalid-state', 'Invalid acks.')
+  }
   for (const [owner, session] of Object.entries(value.recentSessions)) {
     if (value.sessionBindings[session] !== owner) fail('invalid-state', 'A recent session must belong to its workbench.')
   }
@@ -172,6 +223,9 @@ export function validateState(value, previous) {
     }
     for (const owner of Object.keys(previous.hiddenWorkspaces)) {
       if (!Object.hasOwn(value.hiddenWorkspaces, owner)) fail('invalid-state', 'Removing a workbench must preserve its workspace visibility.')
+    }
+    for (const owner of Object.keys(previous.folders)) {
+      if (!Object.hasOwn(value.folders, owner)) fail('invalid-state', 'Removing a workbench must preserve its project folder.')
     }
   }
 
@@ -208,7 +262,9 @@ export class WorktableStore {
     try {
       const raw = await readFile(file, 'utf8')
       if (Buffer.byteLength(raw) > MAX_STATE_BYTES) throw new Error('the file exceeds the size limit')
-      state = validateState(JSON.parse(raw))
+      // Migration runs before validation: a document written before `folders`
+      // and `acks` existed must gain their defaults, not be quarantined.
+      state = validateState(migrateState(JSON.parse(raw)))
     } catch (error) {
       if (error?.code !== 'ENOENT') {
         // Keep the original bytes for inspection; never overwrite them on the
@@ -390,6 +446,55 @@ export class WorktableStore {
     return this.commit(draft => {
       draft.notes[owner] = text
     })
+  }
+
+  /**
+   * Set or clear the project folder a workbench works in.
+   *
+   * The folder is the one fact a workbench cannot keep for itself: it decides
+   * where new conversations start and where generated files are written, and
+   * a browser-local copy would make two windows disagree. Passing `null`,
+   * `undefined` or an empty string clears it by storing `''`, which keeps the
+   * key so removing the workbench still cannot lose the fact that it had one.
+   *
+   * @param {string} workbenchId - the workbench.
+   * @param {string | null | undefined} folder - an absolute path, or nothing to clear.
+   * @returns {object} the new snapshot.
+   */
+  setFolder(workbenchId, folder) {
+    const owner = readId(workbenchId, 'workbenchId')
+    if (folder === null || folder === undefined || folder === '') {
+      return this.commit(draft => { draft.folders[owner] = '' })
+    }
+    if (typeof folder !== 'string') fail('invalid-field', 'folder must be a string')
+    if (folder.length > MAX_FOLDER) fail('invalid-field', 'folder is too long')
+    if (folder.includes('\0')) fail('invalid-field', 'folder must not contain a null byte')
+    if (!path.isAbsolute(folder)) fail('invalid-field', 'folder must be an absolute path')
+    const normalized = path.normalize(folder)
+    return this.commit(draft => { draft.folders[owner] = normalized })
+  }
+
+  /**
+   * Record what the user has already seen for one conversation.
+   *
+   * The value is an opaque identity: `done` for a run that ended, or
+   * `need:<sorted interaction keys>` for a pending question. It deliberately
+   * cannot carry the question itself, so the file never becomes a second copy
+   * of a conversation. Passing `null` clears it.
+   *
+   * @param {string} sessionId - the conversation.
+   * @param {string | null | undefined} identity - the opaque identity, or nothing to clear.
+   * @returns {object} the new snapshot.
+   */
+  setAck(sessionId, identity) {
+    const session = readId(sessionId, 'sessionId')
+    if (identity === null || identity === undefined || identity === '') {
+      return this.commit(draft => { delete draft.acks[session] })
+    }
+    if (typeof identity !== 'string') fail('invalid-field', 'identity must be a string')
+    if (identity.length > MAX_ACK) fail('invalid-field', 'identity is too long')
+    if (/[\u0000-\u001f]/u.test(identity)) fail('invalid-field', 'identity must be printable')
+    return this.commit(draft => { draft.acks[session] = identity })
   }
 
   /** Hide or show one workspace inside a workbench. */

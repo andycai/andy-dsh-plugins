@@ -252,3 +252,58 @@ test('the state file follows DSH_HOME when no directory is configured', () => {
     else process.env.DSH_HOME = previous
   }
 })
+
+test('a document written before folders and acks existed is migrated, not quarantined', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'nx-worktable-migrate-'))
+  try {
+    const legacy = {
+      version: 1,
+      added: [WS],
+      pinned: [],
+      favorites: [],
+      active: WS,
+      sessionBindings: { 'sess-1': WS },
+      recentSessions: { [WS]: 'sess-1' },
+      notes: {},
+      hiddenWorkspaces: {},
+    }
+    await writeFile(path.join(dir, 'state.json'), JSON.stringify(legacy), 'utf8')
+    const store = await WorktableStore.open({ dataDir: dir, delayMs: 0 })
+    try {
+      assert.deepEqual(store.state.added, [WS])
+      assert.deepEqual(store.state.folders, {})
+      assert.deepEqual(store.state.acks, {})
+      assert.deepEqual(await readdir(dir), ['state.json'], 'nothing was quarantined')
+    } finally {
+      await store.close()
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('a folder must be absolute, is normalised, and survives removal', async () => {
+  await withStore(async ({ store }) => {
+    store.addWorkbench(WS)
+    assert.throws(() => store.setFolder(WS, 'relative/dir'), error => error.code === 'invalid-field')
+    assert.throws(() => store.setFolder(WS, '/tmp/../etc/\u0000x'), error => error.code === 'invalid-field')
+
+    const set = store.setFolder(WS, '/tmp/nx-project/../nx-project')
+    assert.equal(set.folders[WS], '/tmp/nx-project')
+    assert.deepEqual(store.setFolder(WS, null).folders, { [WS]: '' }, 'clearing keeps the key')
+
+    store.setFolder(WS, '/tmp/kept')
+    store.removeWorkbench(WS)
+    assert.equal(store.state.folders[WS], '/tmp/kept', 'removal preserves the folder')
+  })
+})
+
+test('an acknowledgement is opaque, per session, and clearable', async () => {
+  await withStore(async ({ store }) => {
+    assert.equal(store.setAck('sess-1', 'done').acks['sess-1'], 'done')
+    assert.equal(store.setAck('sess-1', 'need:["a"]').acks['sess-1'], 'need:["a"]')
+    assert.throws(() => store.setAck('sess-1', 'x'.repeat(513)), error => error.code === 'invalid-field')
+    assert.throws(() => store.setAck('__proto__', 'done'), error => error.code === 'invalid-field')
+    assert.deepEqual(store.setAck('sess-1', null).acks, {})
+  })
+})
