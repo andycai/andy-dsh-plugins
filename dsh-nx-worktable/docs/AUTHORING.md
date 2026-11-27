@@ -104,12 +104,73 @@ some way back.
 | --- | --- |
 | `workbench` | your normalised descriptor |
 | `sessionId` | the conversation it is docked beside, `undefined` on the full page |
-| `actions` | `openSession`, `startSession`, `bindSession`, `setNote`, `openFullPage`, `openDocked`, `sessions`, `note`, `workbenchId` |
+| `actions` | the panel API below |
 | `service` | `ctx.workbenches` itself, for anything else |
 | `t` | this namespace's translator |
 
 The same component runs on the full page and in the docked seat. Do not assume
 which: lay out against the container's width.
+
+### `actions`
+
+| Member | What it does |
+| --- | --- |
+| `workbenchId`, `note`, `setNote(text)` | your identity and the frame's free-text note |
+| `sessions` | the conversation ids this workbench owns |
+| `sessionId` | the conversation you are docked beside, if any |
+| `openSession(id)` | open a conversation in the Host's own view |
+| `startSession(options)` | create a conversation (in your folder when you have one), claim it, open it |
+| `bindSession(id)` | claim a conversation **once**; a refusal is correct behaviour |
+| `openFullPage()`, `openDocked()` | switch surface |
+| `folder` | your project folder, or `''` |
+| `pickFolder()` | ask the Host for a directory; **returns** it, does not adopt it |
+| `setFolder(path \| null)` | adopt or clear your project folder |
+| `mountArtifact({ uri, paneId?, kind?, title? })` | hand a produced result back to yourself |
+| `artifacts` | `{ claim, list, take, drop, subscribe }` for the same queue |
+| `embed(workbenchId, { sessionId, fill })` | render another registered workbench inside your panel |
+
+### Your project folder
+
+`folder` is where your workbench works. Use it for both halves of "project":
+
+- **Conversations** created through `startSession()` start there, because the
+  frame passes it to the Host when it resolves a workspace.
+- **Generated files** belong there, and your panel should say so rather than
+  inventing a path.
+
+Browsing is not adopting. `pickFolder()` returns a path and nothing else; call
+`setFolder()` when the user actually decides. That separation is why a picker
+you offer for "where should the output go" cannot silently move the project.
+
+### Handing a result back
+
+A conversation that produced something should be able to show it without the user
+hunting for a file:
+
+```js
+// The conversation must belong to this workbench, and the URI must be an
+// http(s) URL or a path; anything else is refused per item.
+const item = actions.mountArtifact({ uri: 'https://example.com/report.html', paneId: 'main', title: 'Report' })
+
+// Later — maybe after a remount — take what is waiting for you.
+const waiting = actions.artifacts.take('main')
+```
+
+The queue lives in memory, expires after 15 minutes, and is consumed by `take()`,
+so do not treat it as storage: rebuild from your own source and use the queue for
+the hand-off. `artifacts.subscribe(listener)` notifies you when something arrives.
+
+### Composing other workbenches
+
+`embed(id)` renders another **registered** workbench inside your panel — with its
+own actions, its own ownership rules and its own error boundary. It returns
+`null` when the id is unknown, is your own workbench, or the depth cap (2) is
+reached, so check the return value rather than assuming.
+
+This is how a workspace-shaped workbench exists without the frame knowing what a
+pane is: `dsh-nx-layout` is a workbench whose panes are other workbenches. If you
+build something similar, do the same — the frame hosts one panel, and a panel
+that composes panels is a business app, which is what you are.
 
 ### Ownership
 
@@ -125,6 +186,9 @@ an "attach any conversation" flow — it will fail, correctly.
 - **Route text through `ctx.locale`**; ship `zh` and `en` at minimum.
 - **Never write outside your own data.** The frame's state file is the frame's.
   Keep yours in a `credentials`/storage service record or your own document.
+  The one exception is deliberate: `actions.setFolder` writes *your* project
+  folder, because that fact decides where conversations start and a browser-local
+  copy would make two windows disagree.
 - **Render defensively.** A panel that throws is isolated by the frame's error
   boundary, but the user sees your failure instead of your workbench.
 - **No conversation embedding.** You cannot render the host's conversation node;
