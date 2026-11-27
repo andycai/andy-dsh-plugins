@@ -1,0 +1,7 @@
+# One Host row. This workbench owns the routes that read and write the vault
+# directory the user picks, so the capability lives here rather than in the frame.
+- insert:
+    - id: dsh-nx-mengzi
+      name: dsh-nx-mengzi
+      # config:
+      #   roots: ['/absolute/allowed/directory']   # optional; no vault outside these may open

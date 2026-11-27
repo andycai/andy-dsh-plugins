@@ -1,0 +1,42 @@
+{
+  "name": "dsh-nx-mengzi",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Mengzi Knowledge — a local markdown knowledge base workbench",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  },
+  "engines": {
+    "dsh": "^0.2.2-rc.5"
+  },
+  "scripts": {
+    "test": "node --test --test-timeout=30000 \"tests/*.test.js\"",
+    "check": "node --check index.js && node --check client.js"
+  },
+  "license": "MIT"
+}
