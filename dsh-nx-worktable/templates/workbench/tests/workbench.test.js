@@ -13,10 +13,15 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const SOURCE = readFileSync(path.join(here, '..', 'client.js'), 'utf8')
 const NAME = '__WORKBENCH_NAME__'
 
+// Only what loading and rendering the panel touches. `useEffect` is a no-op:
+// the panel's fetch is a side effect, and a test that rendered it would need a
+// server, which is what the Host route test is for.
 const React = {
   createElement: (type, props, ...children) => ({ type, props, children }),
   Fragment: 'Fragment',
   useState: value => [value, () => {}],
+  useEffect: () => {},
+  useCallback: fn => fn,
   useMemo: factory => factory(),
 }
 
@@ -45,7 +50,7 @@ test('the client half registers one workbench under its package name', () => {
 
   assert.equal(registered.length, 1)
   assert.equal(registered[0].descriptor.id, NAME)
-  assert.equal(registered[0].descriptor.customFrame, true)
+  assert.equal(registered[0].descriptor.frame, 'body')
 })
 
 test('the panel renders with the props the frame passes', () => {
