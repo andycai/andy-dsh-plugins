@@ -1,0 +1,5 @@
+# One Host row. The workspace is a pure browser-side composition, so the Host
+# half has nothing to start; the row exists because a bundle needs one.
+- insert:
+    - id: dsh-nx-layout
+      name: dsh-nx-layout

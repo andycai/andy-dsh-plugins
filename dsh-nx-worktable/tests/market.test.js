@@ -34,13 +34,31 @@ function catalogDocument(overrides = {}) {
   }
 }
 
-test('the shipped catalog is valid and currently ships no entries', async () => {
+test('the shipped catalog is valid, sorted and points at real packages', async () => {
   const catalog = await readCatalog(INDEX_FILE)
   assert.equal(catalog.format, 1)
-  // This build ships the frame and the template, not a workbench: a published
-  // Desktop panel is not a Web workbench, and shipping one as an example only
-  // taught the wrong lesson. Entries come from a catalog URL or an author.
-  assert.deepEqual(catalog.plugins, [])
+  // This build ships three first-party workbenches. They are ordinary bundles —
+  // the catalog names them, the profile installs them, and the frame does not
+  // know them by name anywhere in its own code.
+  assert.deepEqual(catalog.plugins.map(entry => entry.name), ['dsh-nx-files', 'dsh-nx-layout', 'dsh-nx-unity-ci'])
+  for (const entry of catalog.plugins) {
+    assert.equal(entry.source.type, 'local', `${entry.name} ships in this repository`)
+    assert.equal(entry.webNative, true, `${entry.name} is Web-native, not a Desktop port`)
+    const dir = installSpec(entry, { baseDir: path.dirname(INDEX_FILE) })
+    const manifest = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'))
+    assert.equal(manifest.name, entry.name)
+    assert.equal(manifest.version, entry.version)
+  }
+})
+
+test('the frame names no workbench in its own source', async () => {
+  // The dogfood only proves something if the frame stays generic: a first-party
+  // workbench must be reachable through the catalog and the registration API,
+  // not because the frame grew a special case for it.
+  const source = await readFile(path.join(path.dirname(INDEX_FILE), 'client.js'), 'utf8')
+  for (const name of ['dsh-nx-files', 'dsh-nx-layout', 'dsh-nx-unity-ci']) {
+    assert.equal(source.includes(name), false, `client.js must not mention ${name}`)
+  }
 })
 
 test('every local entry a catalog names matches the package it points at', async () => {

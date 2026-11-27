@@ -1,0 +1,35 @@
+{
+  "name": "dsh-nx-layout",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A tiling workspace workbench for the Worktable frame: panes, tabs and layout presets over other workbenches",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  },
+  "engines": { "dsh": "^0.2.2-rc.5" },
+  "scripts": { "check": "node --check index.js && node --check client.js" },
+  "license": "MIT"
+}

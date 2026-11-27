@@ -1,0 +1,6 @@
+# One Host row: this workbench owns its own read-only file routes.
+- insert:
+    - id: dsh-nx-files
+      name: dsh-nx-files
+      # config:
+      #   roots: ['/absolute/allowed/directory']   # optional; nothing outside these is listed

@@ -2,8 +2,51 @@
   "format": 1,
   "title": { "en": "Workbench catalog", "zh": "工作台目录" },
   "description": {
-    "en": "Workbenches this frame ships with. This build ships none: make one from the template, or add a catalog URL that lists published ones.",
-    "zh": "此框架随附的工作台。当前版本没有内置条目：可以从模板生成一个，或添加一个列出已发布工作台的目录地址。"
+    "en": "The first-party workbenches this build ships: a read-only files browser, a tiling workspace and a Unity build center. All three are ordinary bundles that go through the same install path as any published workbench.",
+    "zh": "随这个版本发布的第一方工作台：只读文件浏览器、分栏工作区与 Unity 构建中心。它们都是普通插件包，走与其他已发布工作台相同的安装路径。"
   },
-  "plugins": []
+  "plugins": [
+    {
+      "name": "dsh-nx-files",
+      "title": { "en": "Files", "zh": "文件" },
+      "description": {
+        "en": "Browse local directories read-only, preview text files, and adopt a directory as the workbench's project folder.",
+        "zh": "只读浏览本机目录、预览文本文件，并可把一个目录设为工作台的项目文件夹。"
+      },
+      "category": "productivity",
+      "version": "0.1.0",
+      "author": "dsh-nx-worktable",
+      "license": "MIT",
+      "webNative": true,
+      "source": { "type": "local", "path": "./workbenches/dsh-nx-files" }
+    },
+    {
+      "name": "dsh-nx-layout",
+      "title": { "en": "Workspace", "zh": "工作区" },
+      "description": {
+        "en": "Tile other workbenches into a grid of panes with their own tabs, resizable dividers and layout presets.",
+        "zh": "把其他工作台拼成分栏网格，每个窗格有自己的标签、可拖动分隔条与布局预设。"
+      },
+      "category": "productivity",
+      "version": "0.1.0",
+      "author": "dsh-nx-worktable",
+      "license": "MIT",
+      "webNative": true,
+      "source": { "type": "local", "path": "./workbenches/dsh-nx-layout" }
+    },
+    {
+      "name": "dsh-nx-unity-ci",
+      "title": { "en": "Build center", "zh": "构建中心" },
+      "description": {
+        "en": "A lightweight Unity CI: one-click builds, live logs with error jumping, QR package delivery, scheduled builds and build machines.",
+        "zh": "Unity 团队的轻量 CI：一键出包、实时日志与错误定位、扫码取包、定时构建与构建机管理。"
+      },
+      "category": "development",
+      "version": "1.0.0",
+      "author": "andy",
+      "license": "MIT",
+      "webNative": true,
+      "source": { "type": "local", "path": "../dsh-nx-unity-ci" }
+    }
+  ]
 }
