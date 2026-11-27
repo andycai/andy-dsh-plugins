@@ -1,6 +1,6 @@
 {
   "name": "dsh-nx-worktable",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "private": true,
   "description": "A Worktable entry for the DSH sidebar: worktables, projects, bound conversations and recent activity in one container, with a registration API other plugins can extend.",
   "type": "module",
@@ -21,7 +21,8 @@
     "README.md",
     "workbench-index.json",
     "docs",
-    "templates"
+    "templates",
+    "workbenches"
   ],
   "dsh": {
     "bundle": {
@@ -46,7 +47,8 @@
   "scripts": {
     "test": "node --test --test-timeout=30000 \"tests/*.test.js\"",
     "verify:render": "node tests/render.client.mjs",
-    "verify:mount": "node tests/mount.client.mjs"
+    "verify:mount": "node tests/mount.client.mjs",
+    "verify:live": "node tests/live.host.mjs"
   },
   "license": "MIT"
 }
