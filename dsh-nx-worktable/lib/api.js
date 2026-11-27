@@ -9,6 +9,9 @@
  */
 
 import { WorktableError } from './store.js'
+import { isAbsolute } from 'node:path'
+import { installSpec, validateCatalog } from './catalog.js'
+import { emptyCatalog } from './usercatalog.js'
 
 /** Request bodies are tiny; anything larger is a bug or an abuse attempt. */
 const MAX_BODY_BYTES = 64 * 1024
@@ -79,7 +82,7 @@ function requiredString(body, field) {
  * @param {{ store: import('./store.js').WorktableStore, logger?: { warn: (message: string) => void, error?: (message: string) => void } }} options - dependencies.
  * @returns {{ handle: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<void> }} the API.
  */
-export function createApi({ store, logger, bundles, market, authoring }) {
+export function createApi({ store, logger, bundles, market, authoring, diagnostics, userCatalog, manager, devloop }) {
   const ok = (res, state) => sendJson(res, 200, { ok: true, state })
 
   async function dispatch(req, res) {
@@ -106,6 +109,19 @@ export function createApi({ store, logger, bundles, market, authoring }) {
       return
     }
 
+    // GET /diagnostics — everything the page would otherwise have to guess.
+    //
+    // "It does not work" is almost never one fact: it is the manager missing, or
+    // HMR missing, or a bundle whose client half never loaded, or a state file
+    // in a directory nobody expected. This route answers all of them at once so
+    // the fix can be named instead of guessed.
+    if (segments.length === 1 && segments[0] === 'diagnostics') {
+      if (method !== 'GET') throw methodNotAllowed('GET')
+      if (diagnostics === undefined) throw new WorktableError('no-diagnostics', 'this build has no diagnostics surface', 503)
+      sendJson(res, 200, { ok: true, diagnostics: await diagnostics() })
+      return
+    }
+
     // GET /bundles — what the profile actually installed, so the page can tell
     // "this package is here but its workbench never registered" from "not
     // installed at all". Absent a plugin manager the answer says so instead of
@@ -122,6 +138,118 @@ export function createApi({ store, logger, bundles, market, authoring }) {
       if (method !== 'GET') throw methodNotAllowed('GET')
       if (market === undefined) throw new WorktableError('no-market', 'this build has no catalog', 503)
       sendJson(res, 200, { ok: true, catalog: await market.list() })
+      return
+    }
+
+    // GET /freshness?name=… — has this workbench's build changed on disk?
+    //
+    // The page asks this only while the workbench is on screen. Answering it is
+    // a stat of three files, so a poll is cheap and a watcher is unnecessary.
+    if (segments.length === 1 && segments[0] === 'freshness') {
+      if (method !== 'GET') throw methodNotAllowed('GET')
+      if (devloop === undefined) throw new WorktableError('no-devloop', 'this build has no development surface', 503)
+      const name = new URL(req.url ?? '/', 'http://nx-worktable.invalid').searchParams.get('name') ?? ''
+      sendJson(res, 200, { ok: true, result: await devloop.freshness(name) })
+      return
+    }
+
+    // POST /reload { name } — dispose and re-evaluate one bundle from disk.
+    if (segments.length === 1 && segments[0] === 'reload') {
+      if (method !== 'POST') throw methodNotAllowed('POST')
+      if (devloop === undefined) throw new WorktableError('no-devloop', 'this build has no development surface', 503)
+      const body = await readJson(req)
+      sendJson(res, 200, { ok: true, result: await devloop.reload(requiredString(body, 'name')) })
+      return
+    }
+
+    // POST /catalog/inspect { spec } — what would this spec install?
+    //
+    // Adding a source runs code, so the market asks first: the Host's own
+    // inspection resolves the spec, and the answer names the package, its
+    // version, and whether it is even a bundle.
+    if (segments.length === 2 && segments[0] === 'catalog' && segments[1] === 'inspect') {
+      if (method !== 'POST') throw methodNotAllowed('POST')
+      const body = await readJson(req)
+      const spec = requiredString(body, 'spec').trim()
+      const pluginManager = typeof manager === 'function' ? manager() : undefined
+      if (pluginManager === undefined || typeof pluginManager.inspect !== 'function') {
+        throw new WorktableError('no-manager', 'this profile provides no plugin manager', 503)
+      }
+      sendJson(res, 200, { ok: true, result: await pluginManager.inspect(spec) })
+      return
+    }
+
+    // POST /catalog/entries { source: {type, ...}, title?, description? }
+    //
+    // The user's own catalog. The entry is not trusted because the browser
+    // named it: the Host inspects the spec, takes the real package name and
+    // version from that answer, and refuses anything that is not a bundle.
+    if (segments.length === 2 && segments[0] === 'catalog' && segments[1] === 'entries') {
+      if (method !== 'POST') throw methodNotAllowed('POST')
+      if (userCatalog === undefined) throw new WorktableError('no-catalog', 'this build has no user catalog', 503)
+      const body = await readJson(req)
+      const raw = body.source
+      if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new WorktableError('invalid-field', 'source is required')
+      }
+      // A shipped catalog may resolve a relative path against itself; a path
+      // typed into a browser has no such base, so it must be absolute here.
+      if (raw.type === 'local' && !(typeof raw.path === 'string' && isAbsolute(raw.path.trim()))) {
+        throw new WorktableError('invalid-field', 'a local source needs an absolute path')
+      }
+      // Build the entry the catalog would hold, then let the catalog validate
+      // it. One validator, so a source added at runtime obeys the same rules as
+      // one shipped in a file.
+      const provisional = {
+        name: typeof raw.name === 'string' ? raw.name : 'pending',
+        title: { en: 'pending', zh: 'pending' },
+        description: { en: 'pending', zh: 'pending' },
+        source: raw,
+      }
+      const draft = validateCatalog({ ...emptyCatalog(), plugins: [provisional] }).plugins[0]
+      const spec = installSpec(draft, { baseDir: process.cwd() })
+      const pluginManager = typeof manager === 'function' ? manager() : undefined
+      if (pluginManager === undefined || typeof pluginManager.inspect !== 'function') {
+        throw new WorktableError('no-manager', 'this profile provides no plugin manager', 503)
+      }
+      const inspection = await pluginManager.inspect(spec)
+      if (inspection.status !== 'accepted') {
+        throw new WorktableError('refused-source', String(inspection.reason ?? 'the source was refused'), 409)
+      }
+      if (inspection.bundle !== true) {
+        throw new WorktableError('not-a-bundle', 'that package does not declare a bundle patch, so it cannot host a workbench', 409)
+      }
+      const name = typeof inspection.name === 'string' && inspection.name !== '' ? inspection.name : draft.name
+      if (name === 'pending') throw new WorktableError('refused-source', 'the package name could not be read', 409)
+      const text = (value, fallback) => (typeof value === 'string' && value.trim() !== '' ? value.trim() : fallback)
+      const entry = validateCatalog({
+        ...emptyCatalog(),
+        plugins: [{
+          name,
+          title: {
+            en: text(body.title?.en, name),
+            zh: text(body.title?.zh, text(body.title?.en, name)),
+          },
+          description: {
+            en: text(body.description?.en, text(inspection.description, name)),
+            zh: text(body.description?.zh, text(inspection.description, name)),
+          },
+          ...(typeof body.category === 'string' && body.category !== '' ? { category: body.category } : {}),
+          ...(typeof inspection.version === 'string' ? { version: inspection.version } : {}),
+          source: raw,
+        }],
+      }).plugins[0]
+      const next = await userCatalog.add(entry)
+      // Same envelope as every other action route: the page reads `result`.
+      sendJson(res, 200, { ok: true, result: { entry, catalog: next } })
+      return
+    }
+
+    // DELETE /catalog/entries/:name — forget one entry the user added.
+    if (segments.length === 3 && segments[0] === 'catalog' && segments[1] === 'entries' && method === 'DELETE') {
+      if (userCatalog === undefined) throw new WorktableError('no-catalog', 'this build has no user catalog', 503)
+      const next = await userCatalog.remove(segments[2])
+      sendJson(res, 200, { ok: true, result: { catalog: next } })
       return
     }
 
@@ -216,7 +344,7 @@ export function createApi({ store, logger, bundles, market, authoring }) {
       return
     }
 
-    // POST /workbenches/:id/(remove|pin|favorite|activate|recent|note|workspaces)
+    // POST /workbenches/:id/(remove|pin|favorite|activate|recent|note|workspaces|folder)
     if (segments.length === 3 && segments[0] === 'workbenches') {
       if (method !== 'POST') throw methodNotAllowed('POST')
       const id = segments[1]
@@ -250,6 +378,12 @@ export function createApi({ store, logger, bundles, market, authoring }) {
         ok(res, store.setWorkspaceHidden(id, requiredString(body, 'workspaceId'), body.hidden === true))
         return
       }
+      // The project folder is a path, so "clear it" is its own request instead
+      // of an empty string the Host would have to distinguish from a typo.
+      if (action === 'folder') {
+        ok(res, store.setFolder(id, body.clear === true ? null : requiredString(body, 'folder')))
+        return
+      }
       throw new WorktableError('not-found', 'unknown workbench action', 404)
     }
 
@@ -265,6 +399,19 @@ export function createApi({ store, logger, bundles, market, authoring }) {
       if (method !== 'POST') throw methodNotAllowed('POST')
       const body = await readJson(req)
       ok(res, store.bindSession(requiredString(body, 'sessionId'), requiredString(body, 'workbenchId')))
+      return
+    }
+
+    // POST /sessions/:id/ack { identity | clear: true } — what the user has seen.
+    //
+    // The identity is opaque: the browser computes it from the state it
+    // observed and the Host only stores it. Nothing about the question, the
+    // answer or the conversation is accepted here, which is what keeps this
+    // route from becoming a second copy of a conversation.
+    if (segments.length === 3 && segments[0] === 'sessions' && segments[2] === 'ack') {
+      if (method !== 'POST') throw methodNotAllowed('POST')
+      const body = await readJson(req)
+      ok(res, store.setAck(segments[1], body.clear === true ? null : requiredString(body, 'identity')))
       return
     }
 

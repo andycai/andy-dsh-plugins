@@ -377,3 +377,184 @@ test('an unexpected failure stays an opaque 500', async t => {
   assert.equal(res.value.error.code, 'internal')
   assert.doesNotMatch(res.value.error.message, /abc123/u, 'an unexpected message is not echoed to the browser')
 })
+
+test('a workbench folder is a Host fact: absolute only, clearable, kept on removal', async t => {
+  const runtime = await makeRuntime()
+  t.after(runtime.cleanup)
+  await call(runtime.base, `/workbenches/${WS}`, { method: 'POST', body: {} })
+
+  const set = await call(runtime.base, `/workbenches/${WS}/folder`, { method: 'POST', body: { folder: '/tmp/project' } })
+  assert.equal(set.status, 200)
+  assert.equal(set.value.state.folders[WS], '/tmp/project')
+
+  const relative = await call(runtime.base, `/workbenches/${WS}/folder`, { method: 'POST', body: { folder: 'relative/dir' } })
+  assert.equal(relative.status, 400)
+  assert.equal(relative.value.error.code, 'invalid-field')
+
+  const missing = await call(runtime.base, `/workbenches/${WS}/folder`, { method: 'POST', body: {} })
+  assert.equal(missing.status, 400)
+
+  const cleared = await call(runtime.base, `/workbenches/${WS}/folder`, { method: 'POST', body: { clear: true } })
+  assert.equal(cleared.value.state.folders[WS], '')
+
+  await call(runtime.base, `/workbenches/${WS}/folder`, { method: 'POST', body: { folder: '/tmp/again' } })
+  await call(runtime.base, `/workbenches/${WS}/remove`, { method: 'POST', body: {} })
+  const state = await call(runtime.base, '/state')
+  assert.equal(state.value.state.folders[WS], '/tmp/again')
+})
+
+test('an acknowledgement stores an opaque identity for one session', async t => {
+  const runtime = await makeRuntime()
+  t.after(runtime.cleanup)
+
+  const acked = await call(runtime.base, '/sessions/sess-1/ack', { method: 'POST', body: { identity: 'done' } })
+  assert.equal(acked.status, 200)
+  assert.equal(acked.value.state.acks['sess-1'], 'done')
+
+  const need = await call(runtime.base, '/sessions/sess-1/ack', { method: 'POST', body: { identity: 'need:["a","b"]' } })
+  assert.equal(need.value.state.acks['sess-1'], 'need:["a","b"]')
+
+  const tooLong = await call(runtime.base, '/sessions/sess-1/ack', { method: 'POST', body: { identity: 'x'.repeat(600) } })
+  assert.equal(tooLong.status, 400)
+
+  const cleared = await call(runtime.base, '/sessions/sess-1/ack', { method: 'POST', body: { clear: true } })
+  assert.equal(cleared.value.state.acks['sess-1'], undefined)
+
+  const wrongMethod = await call(runtime.base, '/sessions/sess-1/ack')
+  assert.equal(wrongMethod.status, 405)
+})
+
+test('GET /diagnostics answers what the page would otherwise guess', async t => {
+  const runtime = await makeRuntime({
+    api: {
+      diagnostics: async () => ({
+        plugin: 'nx-worktable',
+        version: '1.2.0',
+        manager: true,
+        hmr: false,
+        stateFile: '/tmp/state.json',
+        bundlesAvailable: true,
+        bundles: [{ name: 'dsh-nx-files', version: '0.1.0', enabled: true }],
+      }),
+    },
+  })
+  t.after(runtime.cleanup)
+  const { status, value } = await call(runtime.base, '/diagnostics')
+  assert.equal(status, 200)
+  assert.equal(value.diagnostics.manager, true)
+  assert.equal(value.diagnostics.hmr, false)
+  assert.equal(value.diagnostics.bundles[0].name, 'dsh-nx-files')
+})
+
+test('without a diagnostics surface the route says so instead of 404', async t => {
+  const runtime = await makeRuntime()
+  t.after(runtime.cleanup)
+  const { status, value } = await call(runtime.base, '/diagnostics')
+  assert.equal(status, 503)
+  assert.equal(value.error.code, 'no-diagnostics')
+  const wrongMethod = await call(runtime.base, '/diagnostics', { method: 'POST', body: {} })
+  assert.equal(wrongMethod.status, 405)
+})
+
+test('a source is added only after the Host inspects it, and a non-bundle is refused', async t => {
+  const inspected = []
+  const added = []
+  const userCatalog = {
+    catalog: { ...emptyState(), plugins: [] },
+    async add(entry) { added.push(entry); return { format: 1, title: { en: 't', zh: 't' }, description: { en: '', zh: '' }, plugins: [entry] } },
+    async remove(name) { return { format: 1, title: { en: 't', zh: 't' }, description: { en: '', zh: '' }, plugins: [] } },
+  }
+  let bundle = true
+  const manager = () => ({
+    async inspect(spec) {
+      inspected.push(spec)
+      return bundle
+        ? { status: 'accepted', kind: 'path', name: 'dsh-nx-files', version: '0.1.0', bundle: true, description: 'files' }
+        : { status: 'accepted', kind: 'path', name: 'plain-plugin', version: '1.0.0', bundle: false }
+    },
+  })
+  const runtime = await makeRuntime({ api: { userCatalog, manager } })
+  t.after(runtime.cleanup)
+
+  const ok = await call(runtime.base, '/catalog/entries', {
+    method: 'POST',
+    body: { source: { type: 'local', path: '/tmp/dsh-nx-files' } },
+  })
+  assert.equal(ok.status, 200)
+  assert.equal(ok.value.result.entry.name, 'dsh-nx-files')
+  assert.equal(ok.value.result.entry.version, '0.1.0')
+  assert.deepEqual(inspected, ['/tmp/dsh-nx-files'])
+  assert.equal(added.length, 1)
+
+  bundle = false
+  const refused = await call(runtime.base, '/catalog/entries', {
+    method: 'POST',
+    body: { source: { type: 'local', path: '/tmp/plain' } },
+  })
+  assert.equal(refused.status, 409)
+  assert.equal(refused.value.error.code, 'not-a-bundle')
+
+  // A relative path never reaches the manager.
+  const relative = await call(runtime.base, '/catalog/entries', {
+    method: 'POST',
+    body: { source: { type: 'local', path: 'relative/dir' } },
+  })
+  assert.equal(relative.status, 400)
+})
+
+test('a git source is pinned before it reaches the manager', async t => {
+  const inspected = []
+  const userCatalog = {
+    catalog: { format: 1, title: { en: 't', zh: 't' }, description: { en: '', zh: '' }, plugins: [] },
+    async add(entry) { return { format: 1, title: { en: 't', zh: 't' }, description: { en: '', zh: '' }, plugins: [entry] } },
+    async remove() { return { format: 1, title: { en: 't', zh: 't' }, description: { en: '', zh: '' }, plugins: [] } },
+  }
+  const manager = () => ({
+    async inspect(spec) {
+      inspected.push(spec)
+      return { status: 'accepted', kind: 'git', name: 'repo-workbench', version: '0.2.0', bundle: true }
+    },
+  })
+  const runtime = await makeRuntime({ api: { userCatalog, manager } })
+  t.after(runtime.cleanup)
+
+  const commit = '0123456789abcdef0123456789abcdef01234567'
+  const ok = await call(runtime.base, '/catalog/entries', {
+    method: 'POST',
+    body: { source: { type: 'git', url: 'https://github.com/o/r', commit, path: 'packages/wb' } },
+  })
+  assert.equal(ok.status, 200)
+  assert.deepEqual(inspected, ['https://github.com/o/r#' + commit + '&path:packages/wb'])
+
+  const branch = await call(runtime.base, '/catalog/entries', {
+    method: 'POST',
+    body: { source: { type: 'git', url: 'https://github.com/o/r', commit: 'main' } },
+  })
+  assert.equal(branch.status, 400)
+  assert.equal(inspected.length, 1, 'a branch name never reaches the manager')
+})
+
+test('an entry the user added can be removed again', async t => {
+  const removed = []
+  const userCatalog = {
+    catalog: { format: 1, title: { en: 't', zh: 't' }, description: { en: '', zh: '' }, plugins: [] },
+    async add(entry) { return { format: 1, title: { en: 't', zh: 't' }, description: { en: '', zh: '' }, plugins: [entry] } },
+    async remove(name) { removed.push(name); return { format: 1, title: { en: 't', zh: 't' }, description: { en: '', zh: '' }, plugins: [] } },
+  }
+  const runtime = await makeRuntime({ api: { userCatalog, manager: () => ({ async inspect() { return { status: 'refused', reason: 'no' } } }) } })
+  t.after(runtime.cleanup)
+  const { status } = await call(runtime.base, '/catalog/entries/dsh-nx-files', { method: 'DELETE' })
+  assert.equal(status, 200)
+  assert.deepEqual(removed, ['dsh-nx-files'])
+})
+
+test('without a user catalog the routes say so instead of failing', async t => {
+  const runtime = await makeRuntime()
+  t.after(runtime.cleanup)
+  const add = await call(runtime.base, '/catalog/entries', { method: 'POST', body: { source: { type: 'local', path: '/tmp/x' } } })
+  assert.equal(add.status, 503)
+  assert.equal(add.value.error.code, 'no-catalog')
+  const inspect = await call(runtime.base, '/catalog/inspect', { method: 'POST', body: { spec: '/tmp/x' } })
+  assert.equal(inspect.status, 503)
+  assert.equal(inspect.value.error.code, 'no-manager')
+})
