@@ -83,6 +83,29 @@ test('a local path resolves against the catalog directory, not the process cwd',
   assert.equal(installSpec({ source: { type: 'local', path: '/abs/path' } }, { baseDir: '/x' }), '/abs/path')
 })
 
+test('a git spec pins the commit and keeps an optional subdirectory', () => {
+  const commit = '0123456789abcdef0123456789abcdef01234567'
+  const base = {
+    ...catalogDocument().plugins[0],
+    source: { type: 'git', url: 'https://github.com/owner/repo', commit },
+  }
+  const plain = validateCatalog({ ...catalogDocument(), plugins: [base] }).plugins[0]
+  assert.equal(installSpec(plain, { baseDir: '/tmp' }), `https://github.com/owner/repo#${commit}`)
+
+  // A package inside a monorepo is the same repository at a subdirectory.
+  const nested = validateCatalog({
+    ...catalogDocument(),
+    plugins: [{ ...base, source: { ...base.source, path: 'packages/my-workbench' } }],
+  }).plugins[0]
+  assert.equal(installSpec(nested, { baseDir: '/tmp' }), `https://github.com/owner/repo#${commit}&path:packages/my-workbench`)
+  // The commit is normalised to lower case so two entries naming one commit match.
+  const upper = validateCatalog({
+    ...catalogDocument(),
+    plugins: [{ ...base, source: { ...base.source, commit: commit.toUpperCase() } }],
+  }).plugins[0]
+  assert.equal(upper.source.commit, commit)
+})
+
 test('a registry spec carries the range when the catalog names one', () => {
   assert.equal(installSpec({ name: '@scope/demo', source: { type: 'registry' } }, { baseDir: '/x' }), '@scope/demo')
   assert.equal(
@@ -103,7 +126,14 @@ test('validation refuses a document the page must not trust', () => {
   assert.throws(bad({ description: { zh: 'x' } }), /localized description/u)
   assert.throws(bad({ category: 'nope' }), /unknown category/u)
   assert.throws(bad({ source: undefined }), /needs a source/u)
-  assert.throws(bad({ source: { type: 'git' } }), /"local" or "registry"/u)
+  // A Git source is pinned by construction: an https (or shorthand) URL and a
+  // full commit. Neither rule is advisory.
+  assert.throws(bad({ source: { type: 'git' } }), /https or shorthand Git URL/u)
+  assert.throws(bad({ source: { type: 'git', url: 'http://github.com/o/r', commit: 'a'.repeat(40) } }), /https or shorthand/u)
+  assert.throws(bad({ source: { type: 'git', url: 'git@github.com:o/r.git', commit: 'a'.repeat(40) } }), /https or shorthand/u)
+  assert.throws(bad({ source: { type: 'git', url: 'https://github.com/o/r', commit: 'main' } }), /full 40-character commit/u)
+  assert.throws(bad({ source: { type: 'git', url: 'https://github.com/o/r', commit: 'a'.repeat(40), path: '../escape' } }), /invalid subdirectory/u)
+  assert.throws(bad({ source: { type: 'svn' } }), /"local", "git" or "registry"/u)
   assert.throws(bad({ source: { type: 'local' } }), /needs a path/u)
   assert.throws(bad({ source: { type: 'registry', range: 'latest' } }), /semver range/u)
   assert.throws(bad({ version: 'one' }), /invalid version/u)

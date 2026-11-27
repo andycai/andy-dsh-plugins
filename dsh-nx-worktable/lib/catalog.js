@@ -10,8 +10,11 @@
  *
  * Two kinds of entry, and the difference matters:
  *
- * - `local` — a sibling package on this machine (a workbench developed beside
- *   the frame, like the renovation port). Its install spec is a path.
+ * - `local` — a directory on this machine. Its install spec is a path.
+ * - `git` — a repository, pinned to one commit. Its install spec is
+ *   `<url>#<40-hex commit>`, optionally `&path:<subdirectory>` for a package
+ *   that lives inside a monorepo. The pin is not a convenience: an entry that
+ *   moved with `main` would let a catalog change the code that runs.
  * - `registry` — a published package, installed by name.
  *
  * An entry the profile already installed is reported with its version so the
@@ -42,6 +45,9 @@ export class CatalogError extends Error {
     super(message)
     this.name = 'CatalogError'
     this.code = 'invalid-catalog'
+    // A catalog that fails validation is a request the caller can fix (a bad
+    // URL, a missing commit), so it answers 400 rather than "server broke".
+    this.status = 400
   }
 }
 
@@ -50,6 +56,31 @@ const text = value => typeof value === 'string' && value.trim() !== ''
 const hasBothLocales = value => isObject(value) && text(value.en) && text(value.zh)
 const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/
 const VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/
+/** A full SHA-1: the only Git reference a catalog may name. */
+const GIT_COMMIT = /^[0-9a-f]{40}$/i
+/** The hosts a shorthand stands for. */
+const GIT_SHORTHAND = /^(?:github|gitlab|bitbucket|gitea):/i
+/** An https repository URL. Plain http is refused: a catalog decides what runs. */
+const GIT_HTTPS = /^https:\/\/[^/\s]+\/[^\s#]+$/i
+/** A subdirectory inside a repository: relative, and unable to climb out of it. */
+const GIT_SUBPATH = /^[A-Za-z0-9._@/-]+$/
+
+/**
+ * Whether a repository subdirectory is a plain relative path.
+ *
+ * `&` and `#` would end the spec's fragment, and a `..` segment would point the
+ * install at a directory the entry never named. Both are refused here rather
+ * than trusted from a catalog.
+ *
+ * @param {string} value - the declared subdirectory.
+ * @returns {boolean} whether it is a relative path inside the repository.
+ */
+export function isRepositorySubdirectory(value) {
+  if (typeof value !== 'string' || value === '' || !GIT_SUBPATH.test(value)) return false
+  const segments = value.split('/')
+  if (segments.some(segment => segment === '' || segment === '.' || segment === '..')) return false
+  return !value.startsWith('/')
+}
 
 /**
  * Read one localized string, falling back to English.
@@ -96,12 +127,25 @@ export function validateCatalog(value) {
     if (!isObject(source)) throw new CatalogError(`${entry.name} needs a source`)
     if (source.type === 'local') {
       if (!text(source.path)) throw new CatalogError(`${entry.name} needs a path`)
+    } else if (source.type === 'git') {
+      // Two rules, both about reproducibility: an https (or shorthand) URL, and
+      // a full commit. Nothing that can move, and nothing that can be rewritten
+      // in transit.
+      if (!text(source.url) || !(GIT_HTTPS.test(source.url) || GIT_SHORTHAND.test(source.url))) {
+        throw new CatalogError(`${entry.name} needs an https or shorthand Git URL`)
+      }
+      if (!text(source.commit) || !GIT_COMMIT.test(source.commit)) {
+        throw new CatalogError(`${entry.name} must pin a full 40-character commit`)
+      }
+      if (source.path !== undefined && (!text(source.path) || !isRepositorySubdirectory(source.path))) {
+        throw new CatalogError(`${entry.name} has an invalid subdirectory`)
+      }
     } else if (source.type === 'registry') {
       if (text(source.range) && !/^[\^~><=\d]/.test(source.range)) {
         throw new CatalogError(`${entry.name} needs a semver range`)
       }
     } else {
-      throw new CatalogError(`${entry.name} needs a source of type "local" or "registry"`)
+      throw new CatalogError(`${entry.name} needs a source of type "local", "git" or "registry"`)
     }
 
     if (entry.version !== undefined && !VERSION.test(String(entry.version))) {
@@ -122,7 +166,14 @@ export function validateCatalog(value) {
       webNative: entry.webNative === true,
       source: source.type === 'local'
         ? { type: 'local', path: source.path }
-        : { type: 'registry', ...(text(source.range) ? { range: source.range } : {}) },
+        : source.type === 'git'
+          ? {
+            type: 'git',
+            url: source.url,
+            commit: source.commit.toLowerCase(),
+            ...(text(source.path) ? { path: source.path.replace(/^\/+|\/+$/g, '') } : {}),
+          }
+          : { type: 'registry', ...(text(source.range) ? { range: source.range } : {}) },
     }
   })
 
@@ -163,6 +214,13 @@ export function installSpec(entry, options) {
   if (entry.source.type === 'local') {
     const target = entry.source.path
     return isAbsolute(target) ? target : resolve(options.baseDir, target)
+  }
+  if (entry.source.type === 'git') {
+    // The form pnpm reads: URL, fragment, full commit, and an optional
+    // subdirectory parameter. This is the shape the Host's own
+    // `pinnedGitOrigin` recognizes, so a pinned bundle stays updatable.
+    const sub = entry.source.path === undefined ? '' : `&path:${entry.source.path}`
+    return `${entry.source.url}#${entry.source.commit}${sub}`
   }
   return entry.source.range === undefined ? entry.name : `${entry.name}@${entry.source.range}`
 }
