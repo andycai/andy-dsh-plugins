@@ -249,16 +249,22 @@ test('an unreadable response body still reports the HTTP status', async () => {
   }
 })
 
-test('the sockets the module registers match the two surfaces', async () => {
+test('the sockets the module registers match the surfaces it draws', async () => {
   const loaded = await loadClient({ services: { sidebarRightTabs: { register: () => () => {} } } })
   try {
     const names = loaded.registrations.map(entry => entry.options.name ?? entry.options.key).filter(Boolean)
-    assert.ok(names.includes('sidebar.panellist'), 'sidebar entry')
-    assert.ok(names.includes('main'), 'business full page')
+    // Two pages, not one: the workbench list and making a workbench are
+    // different activities, and each is its own main-slot key.
+    const keys = loaded.registrations.filter(entry => entry.options.name === 'main').map(entry => entry.options.key)
+    assert.deepEqual(keys.sort(), ['nx-worktable', 'nx-worktable-author'])
+    // The drawer, the ownership mark and the docked seat.
+    assert.ok(names.includes('sidebar.footer.action'), 'drawer')
     assert.ok(names.includes('sidebar.session.row.trailing'), 'ownership mark')
     assert.ok(names.includes('sidebar.right.pane.tab'), 'docked surface')
-    const main = loaded.registrations.find(entry => entry.options.name === 'main')
-    assert.equal(main.options.key, 'nx-worktable')
+    // No entry in the sidebar's panel list: these pages are reached from the
+    // drawer beside the workbenches they are about, and a third navigation for
+    // the same two destinations was exactly the clutter this removed.
+    assert.ok(!names.includes('sidebar.panellist'), 'no panel-list entry')
     const tab = loaded.registrations.find(entry => entry.options.name === 'sidebar.right.pane.tab')
     assert.equal(tab.options.key, 'nx-worktable')
   } finally {

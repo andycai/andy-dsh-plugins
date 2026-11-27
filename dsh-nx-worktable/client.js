@@ -31,7 +31,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const { useCallback, useEffect, useMemo, useRef, useState } = React
+    const { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } = React
 
     // react-dom is part of the browser module baseline, so a dialog can be
     // portalled to `document.body` and escape a transformed Host ancestor.
@@ -43,6 +43,8 @@ window.__ModuleLoader__.load({
 
     const NS = 'nxWorktable'
     const PANEL_ID = 'nx-worktable'
+    /** The make-a-workbench page: a separate main-slot key, so it is its own page. */
+    const AUTHOR_PANEL_ID = 'nx-worktable-author'
     const TAB_ID = 'nx-worktable'
     const TAB_KIND = 'nx-worktable.workbench'
     const API = '_nx-worktable/api'
@@ -51,7 +53,7 @@ window.__ModuleLoader__.load({
     const zh = {
       panel: '工作台',
       title: '工作台',
-      subtitle: '业务界面可以和原生对话并存；没有会话时业务功能照样可用。',
+
       loading: '正在读取工作台…',
       loadFailed: '无法读取工作台状态。',
       retry: '重试',
@@ -59,8 +61,8 @@ window.__ModuleLoader__.load({
       emptyTitle: '还没有可用的工作台',
       emptyBody: '工作台由插件注册：安装一个工作台插件后，它会出现在这里。它不是用户手动创建的记录。',
       emptyHint: '当前没有插件注册工作台，所以这里是空的。',
-      noneAddedTitle: '尚未添加工作台',
-      noneAddedBody: '已注册的工作台：{names}。添加到侧栏后才能在会话旁打开。',
+
+
       add: '添加',
       remove: '从侧栏移除',
       removeTitle: '移除工作台「{title}」？',
@@ -68,19 +70,14 @@ window.__ModuleLoader__.load({
       pin: '置顶',
       unpin: '取消置顶',
       pinned: '已置顶',
-      favorite: '收藏',
-      unfavorite: '取消收藏',
+
+
       openPage: '整页打开',
-      openDock: '在会话旁打开',
-      openDockHint: '在右侧面板打开，左侧保持原生会话——这是 Web 端对应标准分栏的方式。',
-      dockNeedsSession: '需要先打开或新建一个会话，右侧面板才有归属的会话。',
+
       switcher: '切换工作台',
       sessions: '工作台会话',
-      sessionsEmpty: '这个工作台还没有会话。会话一旦归属某个工作台，就不会被改到别处。',
-      sessionsUnfiltered: '插件无法筛选侧栏会话列表，所以归属只在这里和会话行标记上体现。',
-      open: '打开',
-      lastOpened: '最近打开',
-      startSession: '新建会话',
+
+
       pickCancelled: '未选择文件夹，没有创建任何内容。',
       noWorkspace: '当前运行环境没有提供工作区服务，暂时不能从工作台新建会话。',
       minutesAgo: '{n} 分钟前',
@@ -97,18 +94,19 @@ window.__ModuleLoader__.load({
       ownedBy: '属于工作台「{title}」',
       panelFailed: '「{title}」没有渲染成功',
       panelFailedBody: '业务面板抛出了错误，已隔离，框架的其他部分仍可用。修复插件后点重试，或先移除这个工作台。',
-      viewWorkspaces: '我的工作台',
-      backToFrame: '显示工作台导航',
-      hideFrameChrome: '隐藏工作台导航',
+
+
+
       addedLabel: '已添加',
       enabledLabel: '已启用',
       viewMarket: '市场',
-      viewInstalled: '已安装',
+
       marketTitle: '工作台市场',
       marketEmpty: '这个版本没有内置任何工作台条目，也可以添加目录地址来列出已发布的工作台。',
       marketEmptyHint: '最快的办法是生成一个：模板已经包含可运行的工作台骨架。',
       marketUnavailable: '当前环境没有插件管理器，无法从这里安装工作台。',
       marketInstalled: '已安装 v{version}',
+      marketInstalledPlain: '已安装',
       marketInstall: '安装',
       marketInstalling: '正在安装…',
       marketUpdate: '更新到 v{version}',
@@ -128,7 +126,7 @@ window.__ModuleLoader__.load({
       marketRemoveBody: '会从 profile 移除这个包。工作台自己的数据留在浏览器里，框架记录的笔记与会话归属也保留。',
       marketBuildApprovals: '以下组件需要运行安装脚本：',
       marketBuildApprove: '允许并继续',
-      installedTitle: '已安装的工作台',
+
       installedEmpty: '还没有安装任何工作台。去市场看看。',
       installedGoMarket: '去市场',
       authorTitle: '做一个工作台',
@@ -172,12 +170,98 @@ window.__ModuleLoader__.load({
       bundleNotLoaded: '包已安装，但加载失败',
       bundleUnknown: '无法读取安装信息',
       refreshFacts: '刷新安装信息',
+
+
+
+
+
+
+      consoleIdle: '空闲',
+      consoleBusy: '运行中',
+      consoleNeed: '需要你',
+      consoleDone: '本轮已结束',
+
+
+
+      consoleAck: '确认',
+
+
+
+
+
+
+
+
+
+
+
+
+
+      errNotOwner: '这段对话不属于这个工作台，不能把它的产物挂到这里。',
+      errArtifactUri: '产物地址不是 http(s) 链接或本机路径，已拒绝。',
+      embedDeep: '嵌套层级过深，框架不再渲染更深的嵌入。',
+      splitClose: '关闭工作台',
+      splitResize: '拖动调整宽度',
+      missingWorkbench: '这个工作台没有加载：它可能已卸载，或注册失败。',
+      drawerAdd: '添加或安装工作台',
+
+      drawerCreate: '制作工作台',
+      drawerCreateHint: '生成一个新的工作台包，并立刻安装、打开它',
+      drawerEmpty: '还没有工作台。用上面的市场图标安装一个，或直接制作一个。',
+      drawerOpenList: '打开工作台列表',
+      drawerOpenMarket: '打开工作台市场',
+      manageTitle: '工作台',
+
+      manageClose: '返回会话',
+      sectionMine: '已添加',
+      sectionAvailable: '可以添加',
+      sectionMarket: '市场',
+      sectionInstalled: '已安装的包',
+      availableHint: '这些工作台已经安装并注册，但不在侧栏里。添加后它就会出现在左下角。',
+      folderChange: '更改项目文件夹',
+      runEndedHint: '本轮已结束，不代表任务成功',
+      manageConsoleNote: '状态来自宿主快照的只读镜像，不调用模型。',
+      drawerNoFolder: '未设置目录',
+      drawerSessionCount: '{n} 个会话',
+      drawerNeedFolder: '先给它选一个工作目录，会话才能落在那里。',
+      drawerNeedSession: '这个目录下还没有会话。',
+
+
+      marketAddSource: '添加来源…',
+      marketAddSourceTitle: '添加一个安装来源',
+      marketAddSourceBody: '可以加本机目录，也可以加一个 Git 仓库（必须固定到某个 commit）。写入前会先由宿主校验：不是工作台包、或 commit 不对，都会被拒绝。',
+      marketSourceKind: '来源类型',
+      marketSourceLocal: '本机目录',
+      marketSourceGit: 'Git 仓库',
+      marketSourcePath: '目录',
+      marketSourcePathHint: '选择工作台包所在的目录',
+      marketSourceUrl: '仓库地址',
+      marketSourceCommit: 'Commit',
+      marketSourceCommitHint: '完整 40 位，例如 git rev-parse HEAD 的结果；不接受分支名。',
+      marketSourceSub: '子目录（可选）',
+      marketSourceSubHint: '包在仓库子目录里时填写，如 packages/my-workbench',
+      marketSourceAdd: '校验并添加',
+      marketSourceAdding: '正在校验…',
+      marketSourceAdded: '已添加。',
+      marketSourceAddedNamed: '已添加 {name}。',
+      marketSourcePreview: '已添加 {name} v{version}。',
+      reload: '重新加载',
+      reloading: '正在重新加载…',
+      reloadHint: '检测到这个工作台的文件变了。重新构建后点这里，页面会加载新版本。',
+      reloadNeedsRestart: '这个宿主不能原地重载，需要重启 Harness 才生效。',
+      splitSessions: '这个目录下的会话',
+      splitNew: '新建会话',
+      splitNewHint: '在这个工作台的目录里新建一个会话',
+
+
+      setupOpen: '打开工作台',
+
     }
 
     const en = {
       panel: 'Worktable',
       title: 'Worktable',
-      subtitle: 'Business panels sit beside the native conversation, and the business side works without one.',
+
       loading: 'Loading worktables…',
       loadFailed: 'Could not read the worktable state.',
       retry: 'Retry',
@@ -185,8 +269,8 @@ window.__ModuleLoader__.load({
       emptyTitle: 'No workbench available',
       emptyBody: 'A workbench is registered by a plugin: install a workbench plugin and it appears here. It is not a record you create by hand.',
       emptyHint: 'No plugin has registered a workbench yet, so this list is empty.',
-      noneAddedTitle: 'No workbench added yet',
-      noneAddedBody: 'Registered workbenches: {names}. Add one to open it beside a conversation.',
+
+
       add: 'Add',
       remove: 'Remove from sidebar',
       removeTitle: 'Remove the workbench “{title}”?',
@@ -194,19 +278,14 @@ window.__ModuleLoader__.load({
       pin: 'Pin',
       unpin: 'Unpin',
       pinned: 'Pinned',
-      favorite: 'Favorite',
-      unfavorite: 'Unfavorite',
+
+
       openPage: 'Open full page',
-      openDock: 'Open beside conversation',
-      openDockHint: 'Opens in the right panel and leaves the native conversation in place — the Web counterpart of the standard split.',
-      dockNeedsSession: 'Open or start a conversation first; the right panel docks beside one.',
+
       switcher: 'Switch workbench',
       sessions: 'Workbench conversations',
-      sessionsEmpty: 'No conversation yet. Once a conversation belongs to a workbench it is never moved to another.',
-      sessionsUnfiltered: 'A plugin cannot filter the sidebar list here, so ownership shows in this list and on the conversation row.',
-      open: 'Open',
-      lastOpened: 'Last opened',
-      startSession: 'New conversation',
+
+
       pickCancelled: 'No folder was chosen, so nothing was created.',
       noWorkspace: 'This runtime provides no workspace service, so a conversation cannot be started here.',
       minutesAgo: '{n} min ago',
@@ -223,18 +302,19 @@ window.__ModuleLoader__.load({
       ownedBy: 'In the workbench “{title}”',
       panelFailed: '“{title}” did not render',
       panelFailedBody: 'The business panel threw, so it was isolated; the rest of the frame still works. Fix the plugin and retry, or remove this workbench.',
-      viewWorkspaces: 'My workbenches',
-      backToFrame: 'Show the workbench navigation',
-      hideFrameChrome: 'Hide the workbench navigation',
+
+
+
       addedLabel: 'Added',
       enabledLabel: 'Enabled',
       viewMarket: 'Market',
-      viewInstalled: 'Installed',
+
       marketTitle: 'Workbench market',
       marketEmpty: 'This build ships no workbench entries. A catalog URL can list published ones.',
       marketEmptyHint: 'The quickest way is to generate one: the template is a runnable skeleton.',
       marketUnavailable: 'This environment has no plugin manager, so nothing can be installed from here.',
       marketInstalled: 'Installed v{version}',
+      marketInstalledPlain: 'Installed',
       marketInstall: 'Install',
       marketInstalling: 'Installing…',
       marketUpdate: 'Update to v{version}',
@@ -254,7 +334,7 @@ window.__ModuleLoader__.load({
       marketRemoveBody: 'This removes the package from the profile. The workbench’s own data stays in this browser, and the frame keeps its notes and conversation ownership.',
       marketBuildApprovals: 'These packages need to run install scripts:',
       marketBuildApprove: 'Allow and continue',
-      installedTitle: 'Installed workbenches',
+
       installedEmpty: 'No workbench is installed yet. Visit the market.',
       installedGoMarket: 'Go to the market',
       authorTitle: 'Make a workbench',
@@ -298,6 +378,92 @@ window.__ModuleLoader__.load({
       bundleNotLoaded: 'Package installed, but its layer failed to load',
       bundleUnknown: 'Installation facts unavailable',
       refreshFacts: 'Refresh installation facts',
+
+
+
+
+
+
+      consoleIdle: 'Idle',
+      consoleBusy: 'Working',
+      consoleNeed: 'Needs you',
+      consoleDone: 'Run ended',
+
+
+
+      consoleAck: 'Mark seen',
+
+
+
+
+
+
+
+
+
+
+
+
+
+      errNotOwner: 'That conversation does not belong to this workbench, so its artifact cannot land here.',
+      errArtifactUri: 'The artifact address is neither an http(s) URL nor a local path, so it was refused.',
+      embedDeep: 'Nested too deeply; the frame will not render another level.',
+      splitClose: 'Close the workbench',
+      splitResize: 'Drag to resize',
+      missingWorkbench: 'That workbench is not loaded: it may have been removed, or it failed to register.',
+      drawerAdd: 'Add or install a workbench',
+
+      drawerCreate: 'Make a workbench',
+      drawerCreateHint: 'Generate a new workbench package, then install and open it',
+      drawerEmpty: 'No workbench yet. Install one from the market above, or make one.',
+      drawerOpenList: 'Open the workbench list',
+      drawerOpenMarket: 'Open the workbench market',
+      manageTitle: 'Workbenches',
+
+      manageClose: 'Back to the conversation',
+      sectionMine: 'Added',
+      sectionAvailable: 'Available',
+      sectionMarket: 'Market',
+      sectionInstalled: 'Installed packages',
+      availableHint: 'These are installed and registered but not in the sidebar. Adding one puts it in the drawer.',
+      folderChange: 'Change the project folder',
+      runEndedHint: 'run ended does not mean the task succeeded',
+      manageConsoleNote: 'Status is a read-only mirror of the Host snapshots; it calls no model.',
+      drawerNoFolder: 'No folder',
+      drawerSessionCount: '{n} conversation(s)',
+      drawerNeedFolder: 'Give it a working directory first, so conversations can land there.',
+      drawerNeedSession: 'This folder has no conversation yet.',
+
+
+      marketAddSource: 'Add a source…',
+      marketAddSourceTitle: 'Add an install source',
+      marketAddSourceBody: 'A directory on this machine, or a Git repository pinned to one commit. The Host inspects it first: a package that is not a workbench, or a commit that is missing, is refused.',
+      marketSourceKind: 'Source kind',
+      marketSourceLocal: 'Local folder',
+      marketSourceGit: 'Git repository',
+      marketSourcePath: 'Folder',
+      marketSourcePathHint: 'The directory holding the workbench package',
+      marketSourceUrl: 'Repository URL',
+      marketSourceCommit: 'Commit',
+      marketSourceCommitHint: 'The full 40 characters, such as the output of git rev-parse HEAD; a branch name is refused.',
+      marketSourceSub: 'Subdirectory (optional)',
+      marketSourceSubHint: 'When the package lives inside a monorepo, such as packages/my-workbench',
+      marketSourceAdd: 'Check and add',
+      marketSourceAdding: 'Checking…',
+      marketSourceAdded: 'Added.',
+      marketSourceAddedNamed: 'Added {name}.',
+      marketSourcePreview: 'Added {name} v{version}.',
+      reload: 'Reload',
+      reloading: 'Reloading…',
+      reloadHint: 'This workbench changed on disk. After you build it, click here and the page loads the new version.',
+      reloadNeedsRestart: 'This Host cannot reload in place; restart Harness to apply it.',
+      splitSessions: 'Conversations in this folder',
+      splitNew: 'New conversation',
+      splitNewHint: 'Start a conversation in this workbench’s folder',
+
+
+      setupOpen: 'Open the workbench',
+
     }
 
     /* ---- the plugin's stylesheet --------------------------------------- */
@@ -386,6 +552,10 @@ window.__ModuleLoader__.load({
         ['path', { d: 'M5.5 11.5a2.5 2.5 0 0 1 2.5-2.5h5l2.4 2.6H28a2.5 2.5 0 0 1 2.5 2.5v9.4a2.5 2.5 0 0 1-2.5 2.5H8a2.5 2.5 0 0 1-2.5-2.5V11.5Z' }],
       ],
       spark: [['path', { d: 'M16 5.6 18.9 13 26.4 16 18.9 19 16 26.4 13.1 19 5.6 16 13.1 13 16 5.6Z' }]],
+      bag: [
+        ['path', { d: 'M8.5 12.5h15l-1.1 12.4a2 2 0 0 1-2 1.8h-8.8a2 2 0 0 1-2-1.8L8.5 12.5Z' }],
+        ['path', { d: 'M12.4 14.5V10a3.6 3.6 0 0 1 7.2 0v4.5' }],
+      ],
       book: [
         ['path', { d: 'M8 7.4h8.1a3 3 0 0 1 3 3v18.2a2.6 2.6 0 0 0-2.6-2.6H8V7.4Z' }],
         ['path', { d: 'M28 7.4h-5.9a3 3 0 0 0-3 3v18.2a2.6 2.6 0 0 1 2.6-2.6H28V7.4Z' }],
@@ -394,6 +564,12 @@ window.__ModuleLoader__.load({
         ['circle', { cx: 16, cy: 16, r: 10.6 }],
         ['path', { d: 'm20.6 11.4-2.3 6.4-6.4 2.3 2.3-6.4 6.4-2.3Z' }],
       ],
+      plus: [
+        ['path', { d: 'M16 7.4v17.2' }],
+        ['path', { d: 'M7.4 16h17.2' }],
+      ],
+      chevronLeft: [['path', { d: 'M19.4 8.6 12 16l7.4 7.4' }]],
+      chevronRight: [['path', { d: 'M12.6 8.6 20 16l-7.4 7.4' }]],
     }
 
     /** Draw one workbench glyph. */
@@ -409,6 +585,252 @@ window.__ModuleLoader__.load({
     /** Draw a descriptor's icon, which may be a glyph name or a component. */
     function WorkbenchIcon({ icon, size }) {
       return typeof icon === 'function' ? h(icon, { size }) : h(Glyph, { name: icon, size })
+    }
+
+    /* ---- the session runtime mirror ------------------------------------ */
+
+    /**
+     * The frame's window onto the Host's conversation runtime.
+     *
+     * Three separate services describe a conversation here, and none of them is
+     * a "session status" API: `sessions.list` has the rows, `uiSession.
+     * sessionStatus` has the live flags, and `uiConversation` has turn
+     * timings. The control room needs all three at once, so they are folded into
+     * one snapshot behind one subscription.
+     *
+     * Nothing here writes, opens or activates a conversation. A status read that
+     * woke a cold session would turn a read-only dashboard into a model call,
+     * which is the one thing the control room must never do.
+     */
+    const runtime = {
+      /** `sessions.list` store, when the composition has one. */
+      list: null,
+      /** `uiSession.sessionStatus` store, when it exists. */
+      status: null,
+      /** `uiConversation`, read for turn timings only. */
+      conversation: null,
+      /** `workspaces`, read for path -> sessionIds. */
+      workspaces: null,
+      /** The folded snapshot, or null before the first read. */
+      snapshot: null,
+      listeners: new Set(),
+      /** Sessions whose run the frame saw stop; cleared when one runs again. */
+      stopped: new Set(),
+      previousRunning: new Map(),
+      subscribe(listener) {
+        this.listeners.add(listener)
+        return () => { this.listeners.delete(listener) }
+      },
+      notify() {
+        for (const listener of [...this.listeners]) {
+          try {
+            listener()
+          } catch (error) {
+            console.warn('nx-worktable: runtime listener failed', error)
+          }
+        }
+      },
+      /** Re-read the sources and publish one folded snapshot. */
+      refresh() {
+        const list = this.list
+        if (list === null || list === undefined || typeof list.getSnapshot !== 'function') {
+          if (this.snapshot !== null) {
+            this.snapshot = null
+            this.notify()
+          }
+          return null
+        }
+        this.snapshot = foldSessions(list.getSnapshot(), readStatuses(this.status), this)
+        this.notify()
+        return this.snapshot
+      },
+      /** Whether a conversation still exists, or undefined when nothing is known. */
+      has(sessionId) {
+        if (this.snapshot === null) return undefined
+        return this.snapshot.byId[sessionId] !== undefined
+      },
+    }
+
+    /** The live status map, or null when this composition has none. */
+    function readStatuses(store) {
+      if (store === null || store === undefined || typeof store.getSnapshot !== 'function') return null
+      return store.getSnapshot() ?? null
+    }
+
+    /** One session's live status, from a Map-shaped or plain-object store. */
+    function statusOf(statuses, id) {
+      if (statuses === null) return undefined
+      return typeof statuses.get === 'function' ? statuses.get(id) : statuses[id]
+    }
+
+    /**
+     * Fold the Host's session rows into the shape a card needs.
+     *
+     * The completion edge is the subtle part. `completionUnread` clears when the
+     * user opens the main view, so a card that only read it would go dark the
+     * moment its conversation was opened — before the artifact handshake ran.
+     * A run the frame *witnessed* stopping is therefore remembered until that
+     * session runs again. Ended still never means succeeded.
+     */
+    function foldSessions(raw, statuses, tracker) {
+      const rows = raw !== null && typeof raw === 'object' && raw.byId !== null && typeof raw.byId === 'object' ? raw.byId : {}
+      const byId = {}
+      const childrenOf = {}
+      for (const [id, row] of Object.entries(rows)) {
+        if (row === null || typeof row !== 'object') continue
+        const parent = typeof row.parentId === 'string' ? row.parentId : undefined
+        if (parent !== undefined) {
+          childrenOf[parent] = childrenOf[parent] ?? []
+          childrenOf[parent].push(id)
+        }
+        const status = statusOf(statuses, id)
+        const running = typeof status?.running === 'boolean' ? status.running : row.running === true
+        if (running) tracker.stopped.delete(id)
+        else if (tracker.previousRunning.get(id) === true) tracker.stopped.add(id)
+        tracker.previousRunning.set(id, running)
+        const completed = running !== true
+          && (tracker.stopped.has(id) || status?.completionUnread === true || row.completed === true)
+        // A job's start is the most honest clock the Host has: it belongs to the
+        // run, not to when this browser happened to look.
+        let jobStartedAt = null
+        for (const job of Array.isArray(raw.jobsBySession?.[id]) ? raw.jobsBySession[id] : []) {
+          if (job?.status !== 'running' || !Number.isFinite(job?.startedAt)) continue
+          if (jobStartedAt === null || job.startedAt < jobStartedAt) jobStartedAt = job.startedAt
+        }
+        byId[id] = {
+          id,
+          title: typeof row.displayTitle === 'string' && row.displayTitle !== '' ? row.displayTitle : id,
+          updatedAt: typeof row.updatedAt === 'number' ? row.updatedAt : null,
+          // A conversation's directory is the fact that ties it to a workbench.
+          // Without it "which conversations live in this folder" cannot be
+          // answered at all, and the frame would have to invent ownership.
+          cwd: typeof row.cwd === 'string' && row.cwd !== '' ? row.cwd : undefined,
+          // The Host retains the conversation the main column is showing; this
+          // is the only way a plugin can know which one is on screen, and the
+          // split needs it to label its own conversation picker honestly.
+          mainView: typeof row.retainedBy?.mainView === 'number' && row.retainedBy.mainView > 0,
+          running,
+          completed,
+          jobStartedAt,
+          pending: status !== undefined && Object.hasOwn(status ?? {}, 'pendingInteraction')
+            ? status.pendingInteraction ?? null
+            : row.pendingInteraction ?? null,
+          children: [],
+        }
+      }
+      for (const [id, entry] of Object.entries(byId)) {
+        const catalog = raw?.subagentsByParent?.[id] ?? raw?.projectionsBySession?.[id]?.values?.subagentCatalog
+        const extra = Array.isArray(catalog)
+          ? catalog.map(row => row?.sessionId ?? row?.id).filter(child => typeof child === 'string' && child !== id)
+          : []
+        entry.children = [...new Set([...(childrenOf[id] ?? []), ...extra])]
+      }
+      // The conversation the main column currently holds, if the Host says.
+      let current = typeof raw.current === 'string' ? raw.current : undefined
+      if (current === undefined) {
+        for (const [id, row] of Object.entries(byId)) {
+          if (row.mainView === true) {
+            current = id
+            break
+          }
+        }
+      }
+      // A deleted conversation must not leave a stuck timer behind.
+      if (raw.phase === 'ready') {
+        for (const id of [...tracker.previousRunning.keys()]) {
+          if (byId[id] === undefined) {
+            tracker.previousRunning.delete(id)
+            tracker.stopped.delete(id)
+          }
+        }
+      }
+      return { byId, current, phase: typeof raw.phase === 'string' ? raw.phase : undefined }
+    }
+
+    /**
+     * The identity of the state a card is showing.
+     *
+     * `done` says a run ended. `need:…` names pending interactions by
+     * (session, kind, opaque key), so a *replacement* question is a different
+     * identity and lights up again — acknowledging one question must never
+     * acknowledge the next. The identity never contains the question itself.
+     */
+    function ackIdentityOf(entry, byId) {
+      if (entry === null || entry === undefined) return null
+      const ids = [entry.id, ...(entry.children ?? [])]
+      const seen = []
+      let identified = false
+      for (const id of ids) {
+        const pending = byId[id]?.pending
+        if (pending === null || pending === undefined) continue
+        const key = typeof pending.key === 'string' ? pending.key : ''
+        if (key !== '') identified = true
+        seen.push(JSON.stringify([id, String(pending.kind ?? ''), key]))
+      }
+      if (seen.length > 0) return identified ? 'need:' + [...new Set(seen)].sort().join('|') : 'need'
+      return entry.running !== true && entry.completed === true ? 'done' : null
+    }
+
+    /** Status precedence: a pending question outranks a run, which outranks an ended run. */
+    function statusRank(status) {
+      return status === 'need' ? 3 : status === 'busy' ? 2 : status === 'done' ? 1 : 0
+    }
+
+    /** One session's card status. Ended never means succeeded. */
+    function sessionStatusOf(entry) {
+      if (entry === null || entry === undefined) return 'idle'
+      if (entry.pending !== null && entry.pending !== undefined) return 'need'
+      if (entry.running === true) return 'busy'
+      if (entry.completed === true) return 'done'
+      return 'idle'
+    }
+
+    /** The pending interaction's own kind, for the card's one-line reason. */
+    function pendingKindOf(entry, byId) {
+      const ids = [entry?.id, ...(entry?.children ?? [])].filter(id => typeof id === 'string')
+      for (const id of ids) {
+        const pending = byId[id]?.pending
+        if (pending !== null && pending !== undefined && typeof pending.kind === 'string' && pending.kind !== '') {
+          return pending.kind
+        }
+      }
+      return ''
+    }
+
+    /**
+     * How long the current turn has been running, or null when unknown.
+     *
+     * Reads only what the Host already holds in memory — a job's start, or a
+     * turn timing — and never opens the conversation to find out. An unknown
+     * start is reported as unknown rather than invented.
+     */
+    function runtimeMsOf(sessionId, now) {
+      const entry = runtime.snapshot?.byId?.[sessionId]
+      if (entry === null || entry === undefined || entry.running !== true) return null
+      if (typeof entry.jobStartedAt === 'number') return Math.max(0, now - entry.jobStartedAt)
+      let timings
+      try {
+        timings = runtime.conversation?.binding?.(sessionId)?.target?.('chat')?.getSnapshot?.()?.legacy?.turnTimings
+      } catch {
+        timings = undefined
+      }
+      const turns = timings === null || timings === undefined ? [] : typeof timings.values === 'function' ? [...timings.values()] : Object.values(timings)
+      let started = null
+      for (const turn of turns) {
+        if (turn?.endTime !== null && turn?.endTime !== undefined) continue
+        if (!Number.isFinite(turn?.startTime)) continue
+        if (started === null || turn.startTime > started) started = turn.startTime
+      }
+      return started === null ? null : Math.max(0, now - started)
+    }
+
+    /** A duration a person can read: 12s, 4m 05s, 1h 02m. */
+    function durationText(ms) {
+      const seconds = Math.max(0, Math.floor(ms / 1000))
+      if (seconds < 60) return `${String(seconds)}s`
+      const minutes = Math.floor(seconds / 60)
+      if (minutes < 60) return `${String(minutes)}m ${String(seconds % 60).padStart(2, '0')}s`
+      return `${String(Math.floor(minutes / 60))}h ${String(minutes % 60).padStart(2, '0')}m`
     }
 
     const STYLES = `
@@ -467,6 +889,19 @@ window.__ModuleLoader__.load({
 .nxw-row-main { flex: 1 1 150px; min-width: 0; display: grid; gap: 1px; }
 .nxw-row-title { font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nxw-row-meta { font-size: 12px; color: var(--dsw-alias-label-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* One workbench, one line: glyph, title and facts, then the actions at the far
+   right. Without these two rules the row is a column of unstyled divs, which is
+   exactly how it looked. */
+.nxw-wrow { display: flex; align-items: center; gap: 10px; padding: 7px 8px; margin: 0 -8px; border-radius: 9px; min-width: 0; }
+@media (hover: hover) { .nxw-wrow:hover { background: var(--dsw-alias-interactive-bg-hover); } }
+.nxw-wrow:focus-within { background: var(--dsw-alias-interactive-bg-hover); }
+.nxw-row-actions { flex: none; display: flex; align-items: center; gap: 4px; margin-left: auto; }
+/* Ordering and removal are secondary: visible on hover, on keyboard focus, and
+   always on a touch screen where there is no hover to reveal them. */
+.nxw-row-actions .nxw-btn-ghost { opacity: 0; transition: opacity 120ms ease; }
+.nxw-wrow:hover .nxw-btn-ghost, .nxw-wrow:focus-within .nxw-btn-ghost { opacity: 1; }
+@media (hover: none) { .nxw-row-actions .nxw-btn-ghost { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .nxw-row-actions .nxw-btn-ghost { transition: none; } }
 .nxw-chip { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 560; border: 1px solid var(--dsw-alias-border-l1); color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2); white-space: nowrap; }
 .nxw-field { display: grid; gap: 5px; min-width: 0; }
 .nxw-label { font-size: 12.5px; font-weight: 600; color: var(--dsw-alias-label-secondary); }
@@ -493,6 +928,121 @@ window.__ModuleLoader__.load({
 .nxw-exit { position: absolute; right: 14px; bottom: 14px; z-index: 20; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border-radius: 10px; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary); box-shadow: 0 2px 10px color-mix(in srgb, var(--dsw-alias-label-primary) 12%, transparent); cursor: pointer; opacity: .55; }
 .nxw-exit:hover, .nxw-exit:focus-visible { opacity: 1; border-color: var(--dsw-alias-brand-primary); color: var(--dsw-alias-label-primary); }
 .nxw-exit:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+.nxw-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); }
+.nxw-ccard { position: relative; display: grid; gap: 9px; padding: 14px 15px; border-radius: 13px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); min-width: 0; }
+.nxw-ccard[data-status="busy"] { border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 46%, var(--dsw-alias-border-l1)); }
+.nxw-ccard[data-status="need"] { border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, var(--dsw-alias-border-l1)); }
+/* Loud only when it is asking for the user; an ended run is quiet and neutral. */
+.nxw-ccard[data-glow="true"][data-status="need"] { box-shadow: 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-warn-primary) 34%, transparent), 0 8px 26px color-mix(in srgb, var(--dsw-alias-state-warn-primary) 16%, transparent); }
+.nxw-ccard[data-glow="true"][data-status="done"] { box-shadow: 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-done-primary) 30%, transparent), 0 6px 20px color-mix(in srgb, var(--dsw-alias-state-done-primary) 12%, transparent); }
+.nxw-ccard-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.nxw-ccard-name { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nxw-ccard-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.nxw-ccard-reason { margin: 0; font-size: 12.5px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.nxw-ccard-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.nxw-status { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 560; border: 1px solid var(--dsw-alias-border-l1); color: var(--dsw-alias-label-secondary); white-space: nowrap; }
+.nxw-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.nxw-status[data-status="busy"] { color: var(--dsw-alias-brand-primary); border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 40%, transparent); }
+.nxw-status[data-status="busy"] .nxw-dot { animation: nxw-breathe 1.6s ease-in-out infinite; }
+.nxw-status[data-status="need"] { color: var(--dsw-alias-state-warn-primary); border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 45%, transparent); }
+.nxw-status[data-status="done"] { color: var(--dsw-alias-state-done-primary); border-color: color-mix(in srgb, var(--dsw-alias-state-done-primary) 40%, transparent); }
+@keyframes nxw-breathe { 0%, 100% { opacity: 1 } 50% { opacity: .35 } }
+@media (prefers-reduced-motion: reduce) { .nxw-status[data-status="busy"] .nxw-dot { animation: none } }
+.nxw-path { font-size: 12.5px; overflow-wrap: anywhere; margin: 0; }
+/*
+ * The drawer is an item of the Host's footer row, and that row is a flex ROW
+ * (footerActions has display: flex). Two consequences, both learned the hard
+ * way:
+ *
+ * 1. It must claim its own width. A flex item sizes to its content on the main
+ *    axis, so width: auto does not mean "the full sidebar" here.
+ * 2. It must NOT set container-type: inline-size. That applies inline-size
+ *    containment, which makes a flex item ignore its own content when sizing —
+ *    and the width collapses to 0. Every container query then matches the
+ *    narrowest branch, so the drawer rendered as a vertical rail inside a WIDE
+ *    sidebar. Measured: 300px as a block child, 0px as a flex-row item.
+ */
+.nxw-drawer { display: grid; gap: 6px; padding: 6px 0 10px; min-width: 0; flex: 1 1 auto; width: 100%; box-sizing: border-box; }
+
+.nxw-drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 6px; min-width: 0; }
+/* The title shrinks and ellipsises; it never disappears, because a section
+   header without its heading is a row of unexplained glyphs. */
+.nxw-drawer-title { margin: 0; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; color: var(--dsw-alias-label-secondary); }
+.nxw-drawer-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+/* Same box the Host's own section headers use: a 28px square, a small radius
+   and a hover fill — so this row lines up with "Workspaces" above it instead of
+   reading as a row of tiny text glyphs. */
+.nxw-iconbtn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--dsw-radius-sm, 6px); background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; }
+@media (hover: hover) { .nxw-iconbtn:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); } }
+.nxw-iconbtn:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
+/* The page shell: a header that owns the tabs, and one scrolling body. */
+.nxw-page { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; }
+.nxw-page-head { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px clamp(14px, 3vw, 36px) 8px; }
+.nxw-page-head .nxw-title { font-size: 17px; margin: 0; }
+.nxw-tabs { flex: 0 0 auto; display: flex; align-items: flex-end; gap: 2px; min-width: 0; padding: 0 clamp(14px, 3vw, 36px); border-bottom: 1px solid var(--dsw-alias-border-l1); }
+.nxw-tab { flex: none; font: inherit; font-size: 13px; font-weight: 540; color: var(--dsw-alias-label-secondary); background: none; border: 0; border-bottom: 2px solid transparent; padding: 7px 10px; margin-bottom: -1px; cursor: pointer; border-radius: var(--dsw-radius-sm, 6px) var(--dsw-radius-sm, 6px) 0 0; }
+@media (hover: hover) { .nxw-tab:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); } }
+.nxw-tab[aria-selected="true"] { color: var(--dsw-alias-label-primary); border-bottom-color: var(--dsw-alias-brand-primary); font-weight: 620; }
+.nxw-tab:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
+.nxw-tab-author { margin-left: auto; flex: none; }
+.nxw-empty-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.nxw-drawer-empty { margin: 0; padding: 2px 7px; font-size: 11.5px; color: var(--dsw-alias-label-secondary); }
+.nxw-drawer-list { display: grid; gap: 2px; padding: 0 6px; min-width: 0; }
+.nxw-dcard { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 6px 7px; border-radius: 9px; border: 1px solid transparent; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+@media (hover: hover) { .nxw-dcard:hover { background: var(--dsw-alias-bg-layer-2); } }
+.nxw-dcard:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.nxw-dcard[data-active="true"] { background: var(--dsw-alias-bg-layer-2); border-color: var(--dsw-alias-border-l2); }
+.nxw-dcard-icon { flex: none; display: grid; place-items: center; width: 20px; height: 20px; color: var(--dsw-alias-brand-primary); }
+.nxw-dcard-body { flex: 1 1 auto; min-width: 0; display: grid; }
+.nxw-dcard-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 560; }
+.nxw-dcard-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--dsw-alias-label-secondary); }
+
+.nxw-dot-status { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--dsw-alias-label-secondary); }
+.nxw-dot-status[data-status="busy"] { background: var(--dsw-alias-brand-primary); animation: nxw-breathe 1.6s ease-in-out infinite; }
+.nxw-dot-status[data-status="need"] { background: var(--dsw-alias-state-warn-primary); }
+.nxw-dot-status[data-status="done"] { background: var(--dsw-alias-state-done-primary); }
+
+/*
+ * The collapsed rail.
+ *
+ * Driven by the Host's own attribute, not by a width query. The Host already
+ * decides whether its sidebar is collapsed and publishes that as
+ * [data-sidebar-collapsed] on the frame; asking our own box how wide it is
+ * was both a duplicate opinion AND actively broken (see the drawer rule
+ * above: inline-size containment collapsed that box to 0px inside the
+ * Host's flex row, so the narrow branch always won — in a wide sidebar).
+ *
+ * Rail geometry copies the Host's own rail controls: 36x36 boxes, 12px
+ * rhythm, the md radius, all on one centre line. The heading is dropped,
+ * following the Host, which sets max-width: 0 on its own collapsed labels:
+ * WORKTABLE does not fit in 36px and clipping it to RKTABLE is worse.
+ */
+[data-sidebar-collapsed] .nxw-drawer { gap: 12px; }
+[data-sidebar-collapsed] .nxw-drawer-head { flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 0; }
+[data-sidebar-collapsed] .nxw-drawer-title { display: none; }
+[data-sidebar-collapsed] .nxw-drawer-actions { flex-direction: column; align-items: center; margin-left: 0; margin-right: 0; gap: 12px; }
+[data-sidebar-collapsed] .nxw-drawer-list { margin-top: 0; padding: 0; justify-items: center; gap: 12px; }
+[data-sidebar-collapsed] .nxw-iconbtn { width: 36px; height: 36px; border-radius: var(--dsw-radius-md, 8px); }
+[data-sidebar-collapsed] .nxw-dcard { width: 36px; height: 36px; padding: 0; justify-content: center; border-radius: var(--dsw-radius-md, 8px); }
+[data-sidebar-collapsed] .nxw-dcard-body,
+[data-sidebar-collapsed] .nxw-dcard-meta,
+[data-sidebar-collapsed] .nxw-drawer-empty,
+[data-sidebar-collapsed] .nxw-dot-status { display: none; }
+.nxw-split { position: absolute; z-index: 2; display: flex; flex-direction: column; overflow: hidden; border-right: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-base); box-shadow: 2px 0 12px color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent); }
+.nxw-split-head { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 8px; border-bottom: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); }
+.nxw-split-name { flex: none; max-width: 40%; font-size: 12.5px; font-weight: 620; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nxw-split-folder { flex: 1 1 auto; min-width: 0; padding: 1px 5px; border: 1px solid transparent; border-radius: 6px; background: transparent; font-family: var(--dsw-font-mono, ui-monospace, monospace); font-size: 11px; color: var(--dsw-alias-label-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; cursor: pointer; }
+@media (hover: hover) { .nxw-split-folder:hover { border-color: var(--dsw-alias-border-l2); color: var(--dsw-alias-label-primary); } }
+.nxw-split-folder:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.nxw-split-btn { flex: none; min-height: 24px; padding: 0 7px; font-size: 14px; line-height: 1; }
+.nxw-split-reload { flex: none; min-height: 24px; padding: 0 9px; font-size: 12px; }
+.nxw-split-pick { flex: 0 1 180px; min-width: 90px; min-height: 24px; padding: 1px 6px; font-size: 12px; }
+.nxw-split-float { position: absolute; top: 8px; right: 8px; z-index: 3; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary); cursor: pointer; opacity: .6; }
+.nxw-split-float:hover, .nxw-split-float:focus-visible { opacity: 1; border-color: var(--dsw-alias-brand-primary); color: var(--dsw-alias-label-primary); }
+.nxw-split-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.nxw-split-body > * { flex: 1 1 auto; min-height: 0; }
+.nxw-split-grip { position: absolute; top: 0; right: 0; bottom: 0; width: 6px; cursor: col-resize; background: transparent; }
+.nxw-split-grip:hover, .nxw-split-grip:focus-visible { background: color-mix(in srgb, var(--dsw-alias-brand-primary) 45%, transparent); outline: none; }
 @media (max-width: 720px) {
   .nxw-root { flex-direction: column; }
   .nxw-rail { flex: 0 0 auto; border-right: 0; border-bottom: 1px solid var(--dsw-alias-border-l1); }
@@ -536,6 +1086,41 @@ window.__ModuleLoader__.load({
       const hours = Math.floor(minutes / 60)
       if (hours < 24) return t('hoursAgo', { n: hours })
       return t('daysAgo', { n: Math.floor(hours / 24) })
+    }
+
+    /** Longest artifact address accepted. */
+    const MAX_ARTIFACT_URI = 2048
+
+    /** How many artifacts one workbench may hold before the oldest is dropped. */
+    const MAX_ARTIFACTS = 20
+
+    /** How long an artifact stays claimable before it is considered stale. */
+    const ARTIFACT_TTL = 15 * 60_000
+
+    /** Deepest panel embedding allowed, so two workbenches cannot nest forever. */
+    const MAX_EMBED_DEPTH = 2
+
+    /**
+     * Whether an artifact address is something a panel can open.
+     *
+     * A workbench may hand the frame a URL or a path, never a scheme that runs
+     * in this page: `javascript:` in an anchor or an image source is the oldest
+     * way to turn "here is my result" into code. Windows drive paths look like a
+     * one-letter scheme, so they are recognised before the scheme test.
+     *
+     * @param {unknown} uri - the claimed address.
+     * @returns {boolean} whether it may be routed.
+     */
+    function artifactUriOk(uri) {
+      if (typeof uri !== 'string') return false
+      const value = uri.trim()
+      if (value === '' || value.length > MAX_ARTIFACT_URI) return false
+      if (/[\u0000-\u001f]/u.test(value)) return false
+      if (/^[a-zA-Z]:[\\/]/u.test(value)) return true
+      const scheme = /^([a-zA-Z][a-zA-Z0-9+.-]*):/u.exec(value)
+      if (scheme === null) return true
+      const name = scheme[1].toLowerCase()
+      return name === 'http' || name === 'https'
     }
 
     /**
@@ -598,6 +1183,11 @@ window.__ModuleLoader__.load({
       // the only place the page can learn about it.
       const diagnostics = new Map()
       const listeners = new Set()
+      // Artifacts are a hand-off, not a document: they live in memory, expire,
+      // and are consumed once. A reload gives the panel a chance to rebuild them
+      // from its own source, which is the only copy that matters.
+      const artifacts = new Map()
+      let artifactSeq = 0
 
       const notify = () => {
         for (const listener of [...listeners]) {
@@ -729,6 +1319,42 @@ window.__ModuleLoader__.load({
         removeBundle(name) {
           return mutate('/market/remove', { method: 'POST', body: { name } })
         },
+        /** Has this workbench's build changed on disk since the page last looked? */
+        async freshness(name) {
+          const url = new URL(`${API}/freshness`, document.baseURI)
+          url.searchParams.set('name', name)
+          const response = await fetch(url.href, { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } })
+          const value = await response.json().catch(() => ({}))
+          if (!response.ok || value.ok !== true) {
+            throw Object.assign(new Error(value?.error?.message ?? `HTTP ${String(response.status)}`), {
+              code: typeof value?.error?.code === 'string' ? value.error.code : 'failed',
+            })
+          }
+          return value.result
+        },
+        /** Dispose and re-evaluate one bundle, so the next refresh loads the new build. */
+        reloadBundle(name) {
+          return mutate('/reload', { method: 'POST', body: { name } })
+        },
+
+        /** Ask the Host what a spec would install, without installing it. */
+        inspectSpec(spec) {
+          return mutate('/catalog/inspect', { method: 'POST', body: { spec } })
+        },
+        /**
+         * Add a source to the user's own catalog.
+         *
+         * The Host inspects it and takes the package identity from its own
+         * answer, so this cannot register a name the source does not have.
+         */
+        addCatalogEntry(input) {
+          return mutate('/catalog/entries', { method: 'POST', body: input })
+        },
+        /** Forget one entry the user added. */
+        removeCatalogEntry(name) {
+          return mutate(`/catalog/entries/${encodeURIComponent(name)}`, { method: 'DELETE', body: {} })
+        },
+
         /** Read the authoring guide this build ships. */
         async readGuide() {
           const response = await fetch(new URL(`${API}/docs/authoring`, document.baseURI).href, {
@@ -815,6 +1441,120 @@ window.__ModuleLoader__.load({
           }
         },
         provider(id) { return providers.find(entry => entry.id === id) },
+
+        /* ---- facts the Host keeps, read here ----------------------------- */
+
+        /**
+         * The project folder of a workbench, or '' when none is set.
+         * It is the Host's fact because it decides where conversations start.
+         */
+        folderOf(id) {
+          const folder = snapshot?.folders?.[id]
+          return typeof folder === 'string' ? folder : ''
+        },
+
+        /** Set (or clear, with null) the project folder of a workbench. */
+        setFolder(id, folder) {
+          const clear = folder === null || folder === undefined || folder === ''
+          return mutate(`/workbenches/${encodeURIComponent(id)}/folder`, {
+            method: 'POST',
+            body: clear ? { clear: true } : { folder },
+          })
+        },
+
+        /** The acknowledgement identity the user last saw for one conversation. */
+        ackFor(sessionId) {
+          const identity = snapshot?.acks?.[sessionId]
+          return typeof identity === 'string' ? identity : undefined
+        },
+
+        /** Mark one conversation as seen (or clear it with null). */
+        setAck(sessionId, identity) {
+          const clear = identity === null || identity === undefined || identity === ''
+          return mutate(`/sessions/${encodeURIComponent(sessionId)}/ack`, {
+            method: 'POST',
+            body: clear ? { clear: true } : { identity },
+          })
+        },
+
+        /* ---- the read-only runtime mirror --------------------------------- */
+
+        /** The folded session runtime, for panels that want to show status. */
+        get runtime() { return runtime },
+
+        /* ---- artifacts ----------------------------------------------------- */
+
+        /**
+         * Hand one result from a conversation to the workbench that owns it.
+         *
+         * The ownership check is the whole point: a workbench may only mount
+         * results produced by a conversation it owns, so a buggy or hostile panel
+         * cannot pull someone else's work into its own surface. The address is
+         * also refused unless it is an http(s) URL or a path.
+         *
+         * @param {{ workbenchId: string, sessionId: string, paneId?: string, kind?: string, uri: string, title?: string }} input - the claim.
+         * @returns {object} the recorded artifact, delivered to the panel by the frame.
+         */
+        claimArtifact(input) {
+          const workbenchId = typeof input?.workbenchId === 'string' ? input.workbenchId : ''
+          if (!providers.some(entry => entry.id === workbenchId)) {
+            throw Object.assign(new Error('nx-worktable: ' + (workbenchId === '' ? 'a workbench id is required' : workbenchId + ' is not a registered workbench')), { code: 'not-registered', status: 404 })
+          }
+          const sessionId = typeof input?.sessionId === 'string' ? input.sessionId : ''
+          if (sessionId === '' || snapshot?.sessionBindings?.[sessionId] !== workbenchId) {
+            throw Object.assign(new Error('nx-worktable: that conversation does not belong to this workbench'), { code: 'not-owner', status: 409 })
+          }
+          if (!artifactUriOk(input?.uri)) {
+            throw Object.assign(new Error('nx-worktable: an artifact address must be an http(s) URL or a path'), { code: 'invalid-field', status: 400 })
+          }
+          artifactSeq += 1
+          const now = Date.now()
+          const item = {
+            id: `artifact-${String(now)}-${String(artifactSeq)}`,
+            workbenchId,
+            sessionId,
+            paneId: typeof input?.paneId === 'string' && input.paneId !== '' ? input.paneId : 'default',
+            kind: typeof input?.kind === 'string' && input.kind !== '' ? input.kind : 'link',
+            uri: input.uri.trim(),
+            title: typeof input?.title === 'string' ? input.title.slice(0, 200) : '',
+            at: now,
+          }
+          const kept = (artifacts.get(workbenchId) ?? []).filter(existing => now - existing.at < ARTIFACT_TTL)
+          artifacts.set(workbenchId, [...kept, item].slice(-MAX_ARTIFACTS))
+          notify()
+          return item
+        },
+
+        /** Artifacts waiting for one workbench, oldest first. */
+        artifactsOf(workbenchId, now = Date.now()) {
+          const list = artifacts.get(workbenchId) ?? []
+          const live = list.filter(item => now - item.at < ARTIFACT_TTL)
+          if (live.length !== list.length) artifacts.set(workbenchId, live)
+          return live.slice()
+        },
+
+        /** Take (and consume) artifacts for one pane, or for the whole workbench. */
+        takeArtifacts(workbenchId, paneId) {
+          const list = this.artifactsOf(workbenchId)
+          const taken = paneId === undefined ? list : list.filter(item => item.paneId === paneId)
+          const kept = paneId === undefined ? [] : list.filter(item => item.paneId !== paneId)
+          artifacts.set(workbenchId, kept)
+          if (taken.length > 0) notify()
+          return taken
+        },
+
+        /** Forget one artifact the panel chose not to mount. */
+        dropArtifact(id) {
+          let removed = false
+          for (const [owner, list] of artifacts) {
+            const next = list.filter(item => item.id !== id)
+            if (next.length === list.length) continue
+            artifacts.set(owner, next)
+            removed = true
+          }
+          if (removed) notify()
+          return removed
+        },
         /** The workbench in front, if its plugin is still loaded. */
         get active() {
           const id = snapshot?.active ?? null
@@ -848,6 +1588,30 @@ window.__ModuleLoader__.load({
               return state.added.indexOf(left.id) - state.added.indexOf(right.id)
             })
         },
+        /**
+         * Registered workbenches the user has not added to the sidebar.
+         *
+         * This is the list that makes removal reversible. Without it, removing a
+         * workbench from the drawer is a one-way door: the package is still
+         * installed and still registered, but nothing on screen names it, so
+         * there is nowhere to add it back from. That is exactly the bug this
+         * method exists to fix.
+         *
+         * A provider whose package the profile no longer holds is included too —
+         * it is still loaded, and it is the frame's only way to say "this one is
+         * here, add it or remove the package".
+         */
+        availableWorkbenches() {
+          const state = snapshot
+          const added = new Set(state?.added ?? [])
+          return providers
+            .filter(entry => !added.has(entry.id))
+            .map(entry => ({
+              ...entry,
+              installed: bundleFacts.bundles.some(bundle => bundle.name === entry.id),
+            }))
+        },
+
         /** Conversations that belong to one workbench, its most recent first. */
         sessionsOf(workbenchId) {
           const state = snapshot
@@ -895,6 +1659,9 @@ window.__ModuleLoader__.load({
         pending: service.pending,
         providers: service.providers,
         added: service.addedWorkbenches(),
+        // Registered but not added. Without this the page cannot offer a removed
+        // workbench back, and removal becomes a one-way door.
+        available: service.availableWorkbenches(),
       }
     }
 
@@ -1025,21 +1792,77 @@ window.__ModuleLoader__.load({
      * The business panel of one workbench. A provider's component receives the
      * same inputs on both surfaces, so it never needs to know where it runs.
      */
-    function WorkbenchBody({ entry, service, sessionId, t, nav, fill = false }) {
+    function WorkbenchBody({ entry, service, sessionId, t, nav, fill = false, depth = 0 }) {
       const Panel = entry.Panel
       const sessions = service.sessionsOf(entry.id)
+      const folder = service.folderOf(entry.id)
       const actions = useMemo(() => ({
         workbenchId: entry.id,
         note: entry.note,
         setNote: text => service.setNote(entry.id, text),
         sessions,
         sessionId,
+        folder,
+        setFolder: value => service.setFolder(entry.id, value),
         openSession: id => nav.openSession(id),
         startSession: options => nav.startWorkbenchSession(entry, options),
         bindSession: id => service.bindSession(id, entry.id),
         openFullPage: () => nav.openWorktable(),
         openDocked: () => nav.openDock(),
-      }), [entry, nav, service, sessionId, sessions])
+        /**
+         * Ask the Host for a directory.
+         *
+         * It returns a path and nothing else: adopting that path as the
+         * workbench's project folder stays an explicit `setFolder` call, so a
+         * picker that is merely browsed cannot silently move the project.
+         */
+        pickFolder: () => nav.pickDirectory(),
+        /**
+         * Hand a produced result to this workbench.
+         *
+         * The frame validates ownership (the conversation must belong to this
+         * workbench) and the address (http(s) or a path), queues it, and
+         * notifies every subscriber. A panel that is not mounted yet still gets
+         * it on its next mount, because the queue outlives the component.
+         */
+        mountArtifact: input => service.claimArtifact({
+          ...input,
+          workbenchId: entry.id,
+          sessionId: input?.sessionId ?? (typeof sessionId === 'string' ? sessionId : ''),
+        }),
+        artifacts: {
+          claim: input => service.claimArtifact({ ...input, workbenchId: entry.id }),
+          list: () => service.artifactsOf(entry.id),
+          take: paneId => service.takeArtifacts(entry.id, paneId),
+          drop: id => service.dropArtifact(id),
+          subscribe: listener => service.subscribe(listener),
+        },
+        /**
+         * Render another registered workbench inside this panel.
+         *
+         * This is how a workspace-shaped workbench (`frame: 'none'`) composes
+         * the others instead of reimplementing them. Embedding is capped and a
+         * panel can never embed itself, so two workbenches cannot nest forever.
+         *
+         * @returns {object | null} a React element, or null when the workbench is
+         *   not registered, is this one, or the depth cap is reached.
+         */
+        embed: (id, options = {}) => {
+          if (depth >= MAX_EMBED_DEPTH) return null
+          if (typeof id !== 'string' || id === '' || id === entry.id) return null
+          const target = service.provider(id)
+          if (target === undefined) return null
+          return h(WorkbenchBody, {
+            entry: target,
+            service,
+            sessionId: options.sessionId,
+            t,
+            nav,
+            fill: options.fill !== false,
+            depth: depth + 1,
+          })
+        },
+      }), [depth, entry, folder, nav, service, sessionId, sessions, t])
       return h('div', {
         className: fill ? 'nxw-provider-body nxw-provider-body--fill' : 'nxw-provider-body',
         'data-workbench': entry.id,
@@ -1061,60 +1884,64 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** The switcher rail, shared by the page and (in compact form) the docked tab. */
-    function Switcher({ t, added, activeId, busy, onSelect, onPin, onUnpin, onRemove, view = 'workbench', onView }) {
-      const active = added.find(entry => entry.id === activeId)
-      const views = [
-        { id: 'workbench', label: t('viewWorkspaces') },
-        { id: 'market', label: t('viewMarket') },
-        { id: 'installed', label: t('viewInstalled') },
-        { id: 'author', label: t('authorTitle') },
-      ]
-      return h('nav', { className: 'nxw-rail', 'aria-label': t('switcher') },
-        h('div', { className: 'nxw-rail-head' },
-          h('h1', { className: 'nxw-rail-title' }, t('title')),
-          h('p', { className: 'nxw-rail-sub' }, t('subtitle')),
-        ),
-        h('div', { className: 'nxw-rail-list', role: 'tablist', 'aria-label': t('switcher') },
-          views.map(entry => h('button', {
-            key: entry.id,
-            type: 'button',
-            className: 'nxw-item',
-            role: 'tab',
-            'aria-selected': view === entry.id ? 'true' : 'false',
-            onClick: () => onView(entry.id),
-          }, h('span', { className: 'nxw-item-body' }, h('span', { className: 'nxw-item-name' }, entry.label)))),
-        ),
-        view === 'workbench' ? h('div', { className: 'nxw-rail-list' },
-          added.map(entry => h('button', {
-            key: entry.id,
-            type: 'button',
-            className: 'nxw-item',
-            'aria-current': entry.id === activeId ? 'true' : 'false',
-            onClick: () => onSelect(entry.id),
-            title: entry.description === '' ? entry.panelTitle : entry.description,
-          },
-            h('span', { className: 'nxw-item-glyph' }, h(WorkbenchIcon, { icon: entry.icon, size: 17 })),
-            h('span', { className: 'nxw-item-body' },
-              h('span', { className: 'nxw-item-name' }, entry.panelTitle),
-              h('span', { className: 'nxw-item-meta' }, entry.pinned ? t('pinned') : entry.description),
-            ),
-            entry.pinned ? h('span', { className: 'nxw-pin', 'aria-label': t('pinned') }, '★') : null,
-          )),
-        ) : null,
-        view !== 'workbench' || active === undefined
-          ? null
-          : h('div', { className: 'nxw-rail-foot' },
-            h('button', {
-              type: 'button', className: 'nxw-btn nxw-btn-ghost', disabled: busy,
-              onClick: () => (active.pinned ? onUnpin(active.id) : onPin(active.id)),
-            }, active.pinned ? t('unpin') : t('pin')),
-            h('button', {
-              type: 'button', className: 'nxw-btn nxw-btn-ghost nxw-btn-danger', disabled: busy,
-              onClick: () => onRemove(active.id),
-            }, t('remove')),
-          ),
-      )
+    /**
+     * Which tab the workbenches page was last showing.
+     *
+     * Module scope on purpose: the page unmounts when the user opens a
+     * conversation, and coming back to "market" should not mean walking back
+     * to it.
+     */
+    let rememberedTab = 'mine'
+
+    /** Status keys, so the card's label is translated rather than concatenated. */
+    const STATUS_LABELS = {
+      idle: 'consoleIdle', busy: 'consoleBusy', need: 'consoleNeed', done: 'consoleDone',
+    }
+
+    /** One workbench's status, aggregated over the conversations it owns. */
+    function workbenchRuntimeOf(service, workbenchId, now) {
+      const state = service.state
+      const byId = runtime.snapshot?.byId ?? {}
+      const sessionIds = Object.entries(state?.sessionBindings ?? {})
+        .filter(([, owner]) => owner === workbenchId)
+        .map(([id]) => id)
+      const rows = sessionIds.map(id => byId[id]).filter(entry => entry !== undefined)
+      let status = 'idle'
+      let glow = false
+      let focus = null
+      for (const entry of rows) {
+        const identity = ackIdentityOf(entry, byId)
+        const acked = identity !== null && state?.acks?.[entry.id] === identity
+        const next = sessionStatusOf(entry)
+        // Acknowledging removes the call on the user's attention, not the fact:
+        // the card still says "run ended", it just stops being loud about it.
+        if (!acked && (next === 'need' || next === 'done')) glow = true
+        if (statusRank(next) > statusRank(status)) status = next
+        if (focus === null || statusRank(next) > statusRank(sessionStatusOf(focus))) focus = entry
+      }
+      // Which conversation the card speaks for: the one that needs attention,
+      // else the one the workbench last opened, else the loudest one.
+      const unacknowledged = rows.find((entry) => {
+        const identity = ackIdentityOf(entry, byId)
+        return identity !== null && state?.acks?.[entry.id] !== identity && sessionStatusOf(entry) !== 'idle'
+      })
+      const recentId = state?.recentSessions?.[workbenchId]
+      const chosen = unacknowledged
+        ?? (recentId === undefined ? undefined : byId[recentId])
+        ?? focus
+        ?? undefined
+      const identity = chosen === undefined ? null : ackIdentityOf(chosen, byId)
+      return {
+        status,
+        glow,
+        focus: chosen,
+        identity,
+        acked: identity !== null && chosen !== undefined && state?.acks?.[chosen.id] === identity,
+        pendingKind: chosen === undefined ? '' : pendingKindOf(chosen, byId),
+        count: sessionIds.length,
+        runtimeMs: chosen === undefined ? null : runtimeMsOf(chosen.id, now),
+        children: chosen === undefined ? 0 : (chosen.children ?? []).length,
+      }
     }
 
     /**
@@ -1167,8 +1994,147 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /**
+     * Adding an install source to the user's own catalog.
+     *
+     * Three forms, one rule: the Host inspects the spec before anything is
+     * written, so the market never records a source that cannot be installed.
+     * A local directory and a Git repository are the two that make a workbench
+     * reachable when it was never published.
+     */
+    function AddSourcePanel({ t, service, nav, onDone, onNotice }) {
+      const [open, setOpen] = useState(false)
+      const [mode, setMode] = useState('local')
+      const [dir, setDir] = useState('')
+      const [url, setUrl] = useState('')
+      const [commit, setCommit] = useState('')
+      const [sub, setSub] = useState('')
+      const [busy, setBusy] = useState(false)
+      const [failure, setFailure] = useState(null)
+      const [preview, setPreview] = useState(null)
+
+      if (!open) {
+        return h('div', { className: 'nxw-actions', style: { marginBottom: 4 } },
+          h('button', {
+            type: 'button', className: 'nxw-btn nxw-btn-primary',
+            onClick: () => { setOpen(true); setFailure(null); setPreview(null) },
+          }, t('marketAddSource')),
+        )
+      }
+
+      const pick = async () => {
+        setFailure(null)
+        try {
+          const picked = await nav.pickDirectory()
+          if (picked !== null && picked !== undefined) setDir(picked)
+        } catch (error) {
+          setFailure(error instanceof Error && error.message !== '' ? error.message : t('errGeneric'))
+        }
+      }
+
+      const source = () => {
+        if (mode === 'local') return { type: 'local', path: dir }
+        if (mode === 'git') return {
+          type: 'git',
+          url: url.trim(),
+          commit: commit.trim().toLowerCase(),
+          ...(sub.trim() === '' ? {} : { path: sub.trim() }),
+        }
+        return null
+      }
+
+      const ready = mode === 'local' ? dir !== '' : url.trim() !== '' && /^[0-9a-f]{40}$/iu.test(commit.trim())
+
+      const submit = async () => {
+        setBusy(true)
+        setFailure(null)
+        try {
+          const value = await service.addCatalogEntry({ source: source() })
+          const entry = value.result?.entry
+          setPreview(entry ?? null)
+          setOpen(false)
+          setDir('')
+          setUrl('')
+          setCommit('')
+          setSub('')
+          onNotice?.('ok', entry === undefined ? t('marketSourceAdded') : t('marketSourceAddedNamed', { name: entry.name }))
+          onDone()
+        } catch (error) {
+          // The Host's refusals name the reason (not a bundle, commit missing,
+          // package not found). Showing it is the difference between a usable
+          // form and one that just says "failed".
+          const message = typeof error?.message === 'string' && error.message !== '' ? error.message : errorText(t, error)
+          setFailure(message)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      return h('section', { className: 'nxw-card' },
+        h('div', { className: 'nxw-card-head' },
+          h('h2', { className: 'nxw-card-title' }, t('marketAddSourceTitle')),
+          h('button', { type: 'button', className: 'nxw-btn nxw-btn-ghost', onClick: () => setOpen(false) }, t('cancel')),
+        ),
+        h('p', { className: 'nxw-muted nxw-small' }, t('marketAddSourceBody')),
+        h('div', { className: 'nxw-actions', role: 'tablist', 'aria-label': t('marketSourceKind') },
+          [['local', t('marketSourceLocal')], ['git', t('marketSourceGit')]].map(([id, label]) => h('button', {
+            key: id,
+            type: 'button',
+            className: mode === id ? 'nxw-btn nxw-btn-primary' : 'nxw-btn',
+            role: 'tab',
+            'aria-selected': mode === id ? 'true' : 'false',
+            onClick: () => { setMode(id); setFailure(null) },
+          }, label)),
+        ),
+        mode === 'local'
+          ? h('label', { className: 'nxw-field' },
+            h('span', { className: 'nxw-label' }, t('marketSourcePath')),
+            h('div', { className: 'nxw-actions' },
+              h('input', {
+                className: 'nxw-input', value: dir, readOnly: true, placeholder: t('marketSourcePathHint'),
+                'aria-label': t('marketSourcePath'),
+              }),
+              h('button', { type: 'button', className: 'nxw-btn', onClick: () => void pick() }, t('authorPickDir')),
+            ),
+          )
+          : h(React.Fragment, null,
+            h('label', { className: 'nxw-field' },
+              h('span', { className: 'nxw-label' }, t('marketSourceUrl')),
+              h('input', {
+                className: 'nxw-input', value: url, placeholder: 'https://github.com/owner/repo',
+                onChange: event => setUrl(event.target.value),
+              }),
+            ),
+            h('label', { className: 'nxw-field' },
+              h('span', { className: 'nxw-label' }, t('marketSourceCommit')),
+              h('input', {
+                className: 'nxw-input', value: commit, placeholder: '40-character commit',
+                onChange: event => setCommit(event.target.value),
+              }),
+              h('span', { className: 'nxw-muted nxw-small' }, t('marketSourceCommitHint')),
+            ),
+            h('label', { className: 'nxw-field' },
+              h('span', { className: 'nxw-label' }, t('marketSourceSub')),
+              h('input', {
+                className: 'nxw-input', value: sub, placeholder: t('marketSourceSubHint'),
+                onChange: event => setSub(event.target.value),
+              }),
+            ),
+          ),
+        failure === null ? null : h('p', { className: 'nxw-error', role: 'alert' }, failure),
+        preview === null ? null : h('p', { className: 'nxw-note', role: 'status' }, t('marketSourcePreview', { name: preview.name, version: preview.version ?? '—' })),
+        h('div', { className: 'nxw-actions' },
+          h('button', {
+            type: 'button', className: 'nxw-btn nxw-btn-primary',
+            disabled: busy || !ready,
+            onClick: () => void submit(),
+          }, busy ? t('marketSourceAdding') : t('marketSourceAdd')),
+        ),
+      )
+    }
+
     /** One catalog entry: install, update, remove, or add once installed. */
-    function MarketEntry({ t, entry, busy, pending, onInstall, onRemove, onAdd, added }) {
+    function MarketEntry({ t, entry, busy, pending, onInstall, onRemove, onAdd, onOpen, added }) {
       const installed = entry.installed === true
       const canInstall = entry.installable === true
       const label = pending === 'install'
@@ -1187,16 +2153,27 @@ window.__ModuleLoader__.load({
               entry.version === undefined ? null : t('marketVersion', { version: entry.version }),
               entry.webNative === true ? t('marketWebNative') : null,
               entry.source === 'local' ? t('marketLocal') : t('marketRegistry'),
-              installed ? t('marketInstalled', { version: entry.installedVersion ?? '—' }) : null,
               entry.license ?? null,
             ].filter(part => part !== null && part !== '').join(' · ')),
           entry.error === undefined ? null : h('span', { className: 'nxw-error' }, entry.error),
         ),
         installed
           ? h(React.Fragment, null,
-            h('span', { className: 'nxw-chip' }, t('marketInstalled', { version: entry.installedVersion ?? '—' })),
+            // Installed says so once, and only claims a version when the profile
+            // actually reported one: "已安装 v—" is a fact-shaped lie.
+            h('span', { className: 'nxw-chip' },
+              typeof entry.installedVersion === 'string' && entry.installedVersion !== ''
+                ? t('marketInstalled', { version: entry.installedVersion })
+                : t('marketInstalledPlain')),
             added
-              ? h('span', { className: 'nxw-chip' }, t('addedLabel'))
+              ? h(React.Fragment, null,
+                h('span', { className: 'nxw-chip' }, t('addedLabel')),
+                // Installed *and* added: the useful action is opening it, not
+                // reading its row. This is the "open" the market was missing.
+                h('button', {
+                  type: 'button', className: 'nxw-btn nxw-btn-primary', disabled: busy,
+                  onClick: () => onOpen?.(entry.name),
+                }, t('setupOpen')))
               : h('button', {
                 type: 'button', className: 'nxw-btn', disabled: busy,
                 onClick: () => onAdd(entry.name),
@@ -1226,7 +2203,7 @@ window.__ModuleLoader__.load({
      * shows its own progress and outcome. A change that needs a restart says so;
      * it never claims to be live when the Host said `restart-required`.
      */
-    function MarketView({ t, service, onAdd, addedIds, onNotice, onAuthor }) {
+    function MarketView({ t, service, nav, onAdd, addedIds, onNotice, onAuthor }) {
       const view = useWorktables(service)
       const catalog = service.catalog
       const [busy, setBusy] = useState(null)
@@ -1290,8 +2267,7 @@ window.__ModuleLoader__.load({
       }, [onNotice, run, service, t])
 
       if (service.catalogFailure !== null) {
-        return h('div', { className: 'nxw-inner' },
-          h('h2', { className: 'nxw-title' }, t('marketTitle')),
+        return h(React.Fragment, null,
           h('p', { className: 'nxw-error', role: 'alert' }, service.catalogFailure),
           h('button', { type: 'button', className: 'nxw-btn', onClick: () => { void service.loadCatalog() } }, t('retry')),
         )
@@ -1300,13 +2276,10 @@ window.__ModuleLoader__.load({
         return h('div', { className: 'nxw-center' }, h('p', { className: 'nxw-muted' }, t('loading')))
       }
 
-      return h('div', { className: 'nxw-inner' },
-        h('header', { className: 'nxw-head' },
-          h('div', { className: 'nxw-head-main' },
-            h('h2', { className: 'nxw-title' }, catalog.title === '' ? t('marketTitle') : catalog.title),
-            catalog.description === '' ? null : h('p', { className: 'nxw-sub' }, catalog.description),
-          ),
-        ),
+      return h(React.Fragment, null,
+        // No page header: the tab already says "Market", and a second title here
+        // collided with the page's own padding.
+        catalog.description === '' ? null : h('p', { className: 'nxw-sub' }, catalog.description),
         catalog.manager === false
           ? h('p', { className: 'nxw-note' }, t('marketUnavailable'))
           : null,
@@ -1327,6 +2300,7 @@ window.__ModuleLoader__.load({
               },
             }, t('marketBuildApprove')),
           ),
+        h(AddSourcePanel, { t, service, nav, onDone: () => { void service.loadCatalog() }, onNotice }),
         catalog.entries.length === 0
           ? h('section', { className: 'nxw-card' },
             h('p', { className: 'nxw-muted' }, t('marketEmpty')),
@@ -1353,6 +2327,7 @@ window.__ModuleLoader__.load({
               onInstall: target => void install(target),
               onRemove: target => setConfirmRemove(target),
               onAdd: name => onAdd(name),
+              onOpen: name => onOpen?.(name),
             }))),
           ),
         view.failure === null ? null : h('p', { className: 'nxw-error' }, view.failure),
@@ -1388,15 +2363,13 @@ window.__ModuleLoader__.load({
       const families = bundles.bundles.filter(entry => registered.has(entry.name)
         || /worktable|workbench/i.test(entry.name))
 
-      return h('div', { className: 'nxw-inner' },
-        h('header', { className: 'nxw-head' },
-          h('div', { className: 'nxw-head-main' }, h('h2', { className: 'nxw-title' }, t('installedTitle'))),
-          h('div', { className: 'nxw-actions' },
-            h('button', {
-              type: 'button', className: 'nxw-btn', disabled: busy,
-              onClick: () => { setBusy(true); void service.loadBundles().finally(() => { setBusy(false) }) },
-            }, t('refreshFacts')),
-          ),
+      return h(React.Fragment, null,
+        // The tab is the title; the refresh is an action on this tab's facts.
+        h('div', { className: 'nxw-actions' },
+          h('button', {
+            type: 'button', className: 'nxw-btn', disabled: busy,
+            onClick: () => { setBusy(true); void service.loadBundles().finally(() => { setBusy(false) }) },
+          }, t('refreshFacts')),
         ),
         bundles.available === false
           ? h('p', { className: 'nxw-note' }, t('marketUnavailable'))
@@ -1431,7 +2404,7 @@ window.__ModuleLoader__.load({
      * chooses a location through the Host's own picker, and an occupied
      * directory is refused instead of written into.
      */
-    function AuthorView({ t, service, nav, onNotice }) {
+    function AuthorView({ t, service, nav, onNotice, onCreated }) {
       const view = useWorktables(service)
       const [name, setName] = useState('')
       const [title, setTitle] = useState('')
@@ -1496,6 +2469,13 @@ window.__ModuleLoader__.load({
           if (application === 'applied') {
             setNoticeLocal(t('authorInstalled'))
             onNotice?.('ok', t('authorInstalled'))
+            // Generating a workbench and then leaving the user to find it in a
+            // list is where the old flow lost people. It is theirs now: add it
+            // and open it, which is also the moment they pick its folder.
+            const name = value.result?.name
+            if (typeof name === 'string' && name !== '' && onCreated !== undefined) {
+              await onCreated(name)
+            }
           } else if (application === 'restart-required') {
             setNoticeLocal(t('marketNeedRestart'))
           } else {
@@ -1506,7 +2486,7 @@ window.__ModuleLoader__.load({
         } finally {
           setBusy(null)
         }
-      }, [created, onNotice, service, t])
+      }, [created, onCreated, onNotice, service, t])
 
       /**
        * Check the package without installing it. This is the step that catches
@@ -1546,13 +2526,12 @@ window.__ModuleLoader__.load({
         }
       }, [guide, service, showGuide, t])
 
-      return h('div', { className: 'nxw-inner' },
-        h('header', { className: 'nxw-head' },
-          h('div', { className: 'nxw-head-main' },
-            h('h2', { className: 'nxw-title' }, t('authorTitle')),
+      return h(React.Fragment, null,
+        // The intro sits in the same grid as the cards below it, so its text
+        // starts on the card edge instead of running edge-to-edge above them.
+        h('section', { className: 'nxw-card' },
+          h('div', { className: 'nxw-card-head' },
             h('p', { className: 'nxw-sub' }, t('authorBody')),
-          ),
-          h('div', { className: 'nxw-actions' },
             h('button', {
               type: 'button', className: 'nxw-btn',
               'aria-expanded': showGuide ? 'true' : 'false',
@@ -1658,6 +2637,719 @@ window.__ModuleLoader__.load({
       )
     }
 
+
+    /* ---- the workbench drawer and the split workspace ------------------- */
+
+    /**
+     * Display preferences, kept in this browser on purpose.
+     *
+     * Drawer width, split width and whether the drawer is collapsed are not
+     * *facts*: they describe this screen. Putting them in the Host document
+     * would make two windows fight over one width, which is the opposite of
+     * what a preference is. Nothing here decides where a conversation lives.
+     */
+    const UI_KEY = 'dsh.nx-worktable.ui.v1'
+
+    function readUiPrefs() {
+      const fallback = { splitWidth: 0.62 }
+      try {
+        const raw = localStorage.getItem(UI_KEY)
+        if (typeof raw !== 'string' || raw === '') return fallback
+        const parsed = JSON.parse(raw)
+        return {
+          // A ratio, so a window resize keeps the same proportion.
+          splitWidth: typeof parsed?.splitWidth === 'number' && parsed.splitWidth > 0.2 && parsed.splitWidth < 0.9
+            ? parsed.splitWidth
+            : fallback.splitWidth,
+        }
+      } catch {
+        return fallback
+      }
+    }
+
+    function writeUiPrefs(patch) {
+      try {
+        localStorage.setItem(UI_KEY, JSON.stringify({ ...readUiPrefs(), ...patch }))
+      } catch {}
+    }
+
+    /** A normalised path, for comparing what the Host reports with what the user chose. */
+    function samePath(left, right) {
+      if (typeof left !== 'string' || typeof right !== 'string') return false
+      const norm = value => value.replace(/\\/gu, '/').replace(/\/+$/u, '').toLowerCase()
+      return norm(left) === norm(right)
+    }
+
+    /**
+     * The conversations that live in one directory.
+     *
+     * This is a *derivation*, not a stored binding: a workbench is its folder,
+     * and every conversation created there belongs to it. Two sources have to
+     * be merged because the Host keeps both:
+     *
+     * - a workspace's `sessionIds`, for conversations grouped under that path;
+     * - each conversation's own `cwd`, for one created outside any workspace.
+     *
+     * A stored binding is still honoured, but only as a tie-break: the old
+     * one-time claim must not hide a conversation that is genuinely in the
+     * folder, nor drag in one that is not.
+     *
+     * @param {string} folder - the absolute project folder.
+     * @returns {Array<object>} the rows, most recently updated first.
+     */
+    function sessionsInFolder(folder) {
+      if (typeof folder !== 'string' || folder === '') return []
+      const byId = runtime.snapshot?.byId ?? {}
+      const found = new Set()
+      let items = []
+      try {
+        items = runtime.workspaces?.list?.getSnapshot?.()?.items ?? []
+      } catch {
+        items = []
+      }
+      for (const item of Array.isArray(items) ? items : []) {
+        if (!samePath(item?.path, folder)) continue
+        for (const id of Array.isArray(item.sessionIds) ? item.sessionIds : []) {
+          if (typeof id === 'string' && byId[id] !== undefined) found.add(id)
+        }
+      }
+      for (const [id, row] of Object.entries(byId)) {
+        if (samePath(row?.cwd, folder)) found.add(id)
+      }
+      return [...found]
+        .map(id => byId[id])
+        .filter(row => row !== undefined)
+        .sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0))
+    }
+
+    /**
+     * The split workspace: a workbench on the left, the Host's own conversation
+     * on the right.
+     *
+     * The Host gives a plugin one surface. It does not give a plugin a second
+     * column, and the conversation is not a component a plugin can render. So
+     * the only way to stand a workbench *beside* the conversation is to make
+     * room for it: our panel renders in the frame-wide overlay, and the
+     * conversation's own view area is moved out of the way with a margin.
+     *
+     * That is DOM surgery on the Host, and it is contained on purpose:
+     *
+     * - the anchor is found by a documented marker (`data-phase`), and its
+     *   absence is not an error but a fallback (the docked right-Sidebar seat);
+     * - every value we write is remembered and restored exactly, including the
+     *   inline width variable the conversation publishes;
+     * - a mutation of the style we wrote from outside closes the split instead
+     *   of fighting for it, so two plugins cannot both squeeze the column.
+     */
+    /** A DOM observer constructor, whichever global carries it. */
+    function observerCtor(name) {
+      if (typeof globalThis?.[name] === 'function') return globalThis[name]
+      const fromWindow = typeof window === 'undefined' ? undefined : window?.[name]
+      return typeof fromWindow === 'function' ? fromWindow : null
+    }
+
+    const split = {
+      active: false,
+      /**
+       * Bumped on every close.
+       *
+       * A split is anchored asynchronously — the conversation panel renders
+       * after the call that asks for it — so an attempt can still be queued
+       * when the user closes the pane. Without this, closing would be undone a
+       * frame later by the attempt that was waiting.
+       */
+      epoch: 0,
+      workbenchId: null,
+      /** The overlay's width in pixels, resolved from the ratio at anchor time. */
+      width: 0,
+      ratio: 0.62,
+      geom: null,
+      root: null,
+      header: null,
+      viewArea: null,
+      saved: { headerMargin: '', viewMargin: '', widthVar: '', hadWidthVar: false },
+      observers: { resize: null, mutation: null, yield: null },
+      listeners: new Set(),
+
+      subscribe(listener) {
+        this.listeners.add(listener)
+        return () => { this.listeners.delete(listener) }
+      },
+      notify() {
+        for (const listener of [...this.listeners]) {
+          try {
+            listener()
+          } catch (error) {
+            console.warn('nx-worktable: split listener failed', error)
+          }
+        }
+      },
+
+      /** The Host's conversation frame, or null when this composition has none. */
+      findRoot() {
+        const nodes = [...document.querySelectorAll('[data-phase]')]
+        let best = null
+        let bestRank = Infinity
+        for (const node of nodes) {
+          if (node.tagName === 'TEXTAREA' || node.tagName === 'INPUT') continue
+          // The conversation frame holds the header and the content: two
+          // children. The composer's own phase marker does not.
+          if (node.children.length < 2) continue
+          if (node.parentElement?.closest('[data-phase]') !== null && node.parentElement?.closest('[data-phase]') !== undefined) continue
+          const phase = node.dataset.phase
+          const rank = phase === 'active' ? 0 : phase === 'hero' ? 1 : 2
+          if (rank < bestRank) {
+            bestRank = rank
+            best = node
+          }
+        }
+        return best
+      },
+
+      /** Measure the frame and the two children the margin belongs on. */
+      anchor() {
+        const root = this.findRoot()
+        if (root === null) {
+          this.root = null
+          this.geom = null
+          return false
+        }
+        const header = root.children[0]
+        const viewArea = root.children[1] ?? root.children[0]
+        if (viewArea === undefined) return false
+        const rect = root.getBoundingClientRect()
+        const headerRect = header === undefined ? null : header.getBoundingClientRect()
+        const top = headerRect !== null && headerRect.height > 0 ? headerRect.bottom : rect.top
+        this.root = root
+        this.header = header ?? null
+        this.viewArea = viewArea
+        this.geom = { left: rect.left, top, right: rect.right, bottom: rect.bottom, width: rect.width }
+        this.width = Math.round(Math.min(
+          Math.max(320, rect.width * this.ratio),
+          Math.max(320, rect.width - 300),
+        ))
+        return true
+      },
+
+      /**
+       * Make room: push the conversation right by the overlay's width.
+       *
+       * Both children move, not just the content: a header that stayed at the
+       * old edge while the messages shifted is the "almost working" look this
+       * kind of surgery produces when it is done halfway.
+       */
+      apply() {
+        const { viewArea, header, root, geom, width } = this
+        if (viewArea === null || geom === null) return
+        const gap = 10
+        const left = width + gap + 'px'
+        viewArea.style.marginLeft = left
+        if (header !== null && header !== undefined) header.style.marginLeft = left
+        // The conversation publishes its own content width and clamps it to a
+        // minimum; without pinning it, a squeezed column overflows instead of
+        // narrowing.
+        if (root !== null) {
+          root.style.setProperty('--dsh-chat-user-width', Math.max(240, Math.round(geom.width - width - gap)) + 'px')
+        }
+        this.notify()
+      },
+
+      /** Remember what was there before the first margin, once. */
+      remember() {
+        const { viewArea, header, root } = this
+        this.saved = {
+          headerMargin: header?.style?.marginLeft ?? '',
+          viewMargin: viewArea?.style?.marginLeft ?? '',
+          widthVar: root?.style?.getPropertyValue('--dsh-chat-user-width') ?? '',
+          hadWidthVar: (root?.style?.getPropertyValue('--dsh-chat-user-width') ?? '') !== '',
+        }
+      },
+
+      /** Put the conversation back exactly where it was. */
+      restore() {
+        const { viewArea, header, root } = this
+        if (viewArea !== null && viewArea !== undefined) viewArea.style.marginLeft = this.saved.viewMargin
+        if (header !== null && header !== undefined) header.style.marginLeft = this.saved.headerMargin
+        if (root !== null && root !== undefined) {
+          if (this.saved.hadWidthVar) root.style.setProperty('--dsh-chat-user-width', this.saved.widthVar)
+          else root.style.removeProperty('--dsh-chat-user-width')
+        }
+      },
+
+      /**
+       * Open the split for one workbench.
+       * @param {string} workbenchId - the workbench to show on the left.
+       * @param {number} [ratio] - the left pane's share of the width.
+       * @returns {boolean} whether the Host gave us a conversation frame to sit beside.
+       */
+      open(workbenchId, ratio = readUiPrefs().splitWidth) {
+        if (this.active && this.workbenchId === workbenchId) return true
+        if (this.active) this.close()
+        this.ratio = ratio
+        if (!this.anchor()) return false
+        this.remember()
+        this.workbenchId = workbenchId
+        this.active = true
+        this.apply()
+        this.observe()
+        this.notify()
+        return true
+      },
+
+      close() {
+        this.epoch += 1
+        if (!this.active) return
+        this.active = false
+        this.workbenchId = null
+        this.unobserve()
+        this.restore()
+        this.root = null
+        this.header = null
+        this.viewArea = null
+        this.geom = null
+        this.notify()
+      },
+
+      /** Follow the conversation frame as it is replaced or resized. */
+      observe() {
+        this.unobserve()
+        const onResize = () => {
+          if (!this.active) return
+          if (this.root === null || !this.root.isConnected) {
+            // The session changed and the frame was replaced: re-anchor, do not
+            // close. Switching conversations inside a workbench is the point.
+            if (!this.anchor()) {
+              this.close()
+              return
+            }
+            this.apply()
+            return
+          }
+          this.anchor()
+          this.apply()
+        }
+        const onMutate = () => {
+          if (!this.active) return
+          if (this.root === null || !this.root.isConnected) {
+            onResize()
+            return
+          }
+          const header = this.root.children[0]
+          const viewArea = this.root.children[1] ?? this.root.children[0]
+          if (header !== this.header || viewArea !== this.viewArea) onResize()
+        }
+        // Someone else writing our margin means another surface owns the
+        // column now; step aside rather than fight it.
+        const onYield = () => {
+          if (!this.active || this.viewArea === null || this.viewArea === undefined) return
+          const expected = this.width + 10 + 'px'
+          if (this.viewArea.style.marginLeft !== expected) {
+            if (this.viewArea.style.marginLeft === '') {
+              this.close()
+            } else {
+              this.close()
+            }
+          }
+        }
+        // Both observers are optional: a composition (or a test DOM) without
+        // them still gets a correct first anchor, and only loses the automatic
+        // re-anchoring afterwards.
+        const Resize = observerCtor('ResizeObserver')
+        if (Resize !== null) {
+          try {
+            this.observers.resize = new Resize(onResize)
+            if (this.root !== null) this.observers.resize.observe(this.root)
+          } catch {
+            this.observers.resize = null
+          }
+        }
+        const Mutate = observerCtor('MutationObserver')
+        if (Mutate !== null) {
+          this.observers.mutation = new Mutate(onMutate)
+          this.observers.mutation.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-phase'] })
+          this.observers.yield = new Mutate(onYield)
+          if (this.viewArea !== null && this.viewArea !== undefined) {
+            this.observers.yield.observe(this.viewArea, { attributes: true, attributeFilter: ['style'] })
+          }
+        }
+      },
+
+      unobserve() {
+        try { this.observers.resize?.disconnect() } catch {}
+        try { this.observers.mutation?.disconnect() } catch {}
+        try { this.observers.yield?.disconnect() } catch {}
+        this.observers = { resize: null, mutation: null, yield: null }
+      },
+
+      /** Resize the left pane from a drag, clamped to keep both sides usable. */
+      setWidth(px) {
+        if (!this.active || this.geom === null) return
+        const limit = Math.max(320, this.geom.width - 300)
+        this.width = Math.round(Math.min(Math.max(320, px), limit))
+        this.ratio = this.width / this.geom.width
+        this.apply()
+      },
+
+      /** Persist the split width for the next open. */
+      commitWidth() {
+        if (this.ratio > 0.2 && this.ratio < 0.9) writeUiPrefs({ splitWidth: this.ratio })
+      },
+    }
+
+    /** Subscribe a component to the split state. */
+    function useSplit() {
+      const [, bump] = useState(0)
+      useEffect(() => split.subscribe(() => { bump(value => value + 1) }), [])
+      return split
+    }
+
+    /**
+     * The workbench pane, rendered in the frame-wide overlay.
+     *
+     * It draws exactly one piece of chrome — a title bar carrying the name, the
+     * folder and a close control — because every pixel here is taken from the
+     * conversation beside it. The panel itself fills the rest.
+     */
+    function SplitOverlay({ service, nav, t }) {
+      useFrameStyles()
+      const state = useSplit()
+      useWorktables(service)
+      // Every hook runs before the early return below: a component that returns
+      // early on one render and later re-renders with more hooks is a React
+      // error, and this one is mounted and unmounted constantly as the split
+      // opens and closes.
+      const [stale, setStale] = useState(false)
+      const [reloading, setReloading] = useState(false)
+      const [reloadError, setReloadError] = useState(null)
+      const [origin, setOrigin] = useState({ x: 0, y: 0 })
+      const boxRef = useRef(null)
+      const workbenchId = state.workbenchId
+
+      /*
+       * Where the overlay's coordinate space starts.
+       *
+       * The Host's overlay layer is `position: absolute` inside the frame, and
+       * that frame may itself sit in a transformed ancestor — so neither
+       * `fixed` nor a bare `left` measured against the viewport is correct.
+       * What is always correct is the offset of our containing block, which the
+       * browser already knows. Reading it once per open is deterministic; the
+       * previous attempt measured our own box and corrected by the difference,
+       * which fed its own output back in.
+       */
+      useLayoutEffect(() => {
+        const element = boxRef.current
+        if (element === null) return
+        const parent = element.offsetParent
+        const left = parent === null ? 0 : parent.getBoundingClientRect().left
+        const top = parent === null ? 0 : parent.getBoundingClientRect().top
+        if (Math.abs(left - origin.x) < 0.5 && Math.abs(top - origin.y) < 0.5) return
+        setOrigin({ x: left, y: top })
+      })
+
+      /*
+       * Watch the build while this workbench is the one on screen.
+       *
+       * The question is one stat of three files, and it stops when the split
+       * closes: a page that polls for every installed workbench forever is how a
+       * "live" feature becomes a background cost.
+       */
+      useEffect(() => {
+        if (workbenchId === null) return undefined
+        let signature = null
+        let cancelled = false
+        const check = async () => {
+          try {
+            const facts = await service.freshness(workbenchId)
+            if (cancelled) return
+            if (signature === null) signature = facts.signature
+            else if (signature !== facts.signature) setStale(true)
+          } catch {
+            // A workbench installed from a registry has no directory to watch;
+            // that is not an error the user needs to see.
+          }
+        }
+        void check()
+        const timer = setInterval(() => { void check() }, 2000)
+        return () => {
+          cancelled = true
+          clearInterval(timer)
+        }
+      }, [service, workbenchId])
+
+      if (!state.active || state.geom === null) return null
+      const entry = service.provider(workbenchId)
+      const folder = service.folderOf(workbenchId)
+
+      // The conversations this workbench owns: the ones in its folder.
+      const candidates = sessionsInFolder(folder)
+      const currentId = runtime.snapshot?.current
+
+      const reload = async () => {
+        setReloading(true)
+        setReloadError(null)
+        try {
+          const value = await service.reloadBundle(workbenchId)
+          // The Host half is live again; the browser still holds the old client
+          // bundle, so a reload is what actually shows the new build.
+          if (value.result?.restartRequired === true) setReloadError(t('reloadNeedsRestart'))
+          else location.reload()
+        } catch (error) {
+          setReloadError(errorText(t, error))
+        } finally {
+          setReloading(false)
+        }
+      }
+
+      const startDrag = event => {
+        event.preventDefault()
+        const originX = event.clientX
+        const startWidth = state.width
+        const move = moveEvent => split.setWidth(startWidth + (moveEvent.clientX - originX))
+        const stop = () => {
+          window.removeEventListener('mousemove', move)
+          window.removeEventListener('mouseup', stop)
+          split.commitWidth()
+        }
+        window.addEventListener('mousemove', move)
+        window.addEventListener('mouseup', stop)
+      }
+      // A 'none' panel is a whole application: it draws its own header, so the
+      // split keeps no title bar either — only floating controls, because close
+      // and reload have to stay reachable.
+      const bare = entry?.frame === 'none'
+      return h('div', {
+        className: bare ? 'nxw-split nxw-split--bare' : 'nxw-split',
+        ref: boxRef,
+        'data-workbench': state.workbenchId,
+        style: {
+          left: (state.geom.left - origin.x) + 'px',
+          top: (state.geom.top - origin.y) + 'px',
+          width: state.width + 'px',
+          height: Math.max(120, state.geom.bottom - state.geom.top) + 'px',
+        },
+        role: 'region',
+        'aria-label': entry?.panelTitle ?? t('panel'),
+      },
+        bare ? null : h('div', { className: 'nxw-split-head' },
+          h('span', { className: 'nxw-item-glyph' }, h(WorkbenchIcon, { icon: entry?.icon ?? 'grid', size: 16 })),
+          h('span', { className: 'nxw-split-name', title: entry?.panelTitle ?? '' }, entry?.panelTitle ?? state.workbenchId),
+          /*
+           * The conversation picker lives here, not in the management page.
+           *
+           * The split is the surface where a conversation matters, so this is
+           * the one place that switches it; everywhere else that used to open a
+           * conversation now calls the same function or does not exist.
+           */
+          candidates.length === 0
+            ? h('button', {
+              type: 'button', className: 'nxw-btn nxw-split-pick',
+              title: t('splitNewHint'),
+              onClick: async () => {
+                const created = await nav.startWorkbenchSession(entry, {})
+                if (created !== 'cancelled') await nav.showSession(state.workbenchId, created)
+              },
+            }, t('splitNew'))
+            : h('select', {
+              className: 'nxw-select nxw-split-pick',
+              value: candidates.some(row => row.id === currentId) ? currentId : candidates[0].id,
+              'aria-label': t('splitSessions'),
+              title: t('splitSessions'),
+              onChange: event => { void nav.showSession(state.workbenchId, event.target.value) },
+            },
+              ...candidates.map(row => h('option', { key: row.id, value: row.id },
+                (row.title === '' ? row.id : row.title) + (row.id === currentId ? ' ·' : ''))),
+            ),
+          // The folder is shown where it is used, and changing it is a click on
+          // it: a workbench that moved projects should not need a settings page
+          // to say so, and a separate "change folder" button in every list row
+          // was clutter the other way.
+          folder === ''
+            ? null
+            : h('button', {
+              type: 'button', className: 'nxw-split-folder', title: t('folderChange'),
+              onClick: async () => {
+                let picked
+                try {
+                  picked = await nav.pickDirectory()
+                } catch {
+                  return
+                }
+                if (picked === null || picked === undefined) return
+                try {
+                  await service.setFolder(workbenchId, picked)
+                } catch {}
+              },
+            }, folder),
+          stale
+            ? h('button', {
+              type: 'button', className: 'nxw-btn nxw-btn-primary nxw-split-reload',
+              disabled: reloading,
+              title: t('reloadHint'),
+              onClick: () => void reload(),
+            }, reloading ? t('reloading') : t('reload'))
+            : null,
+          h('button', {
+            type: 'button', className: 'nxw-btn nxw-btn-ghost nxw-split-btn',
+            title: t('splitClose'), 'aria-label': t('splitClose'),
+            onClick: () => { split.close() },
+          }, '×'),
+        ),
+        reloadError === null ? null : h('p', { className: 'nxw-error nxw-small', style: { padding: '4px 8px', margin: 0 } }, reloadError),
+        // A bare panel draws its own chrome, so the only control the split keeps
+        // is a floating way out — losing it would strand the user in a page
+        // whose navigation no longer exists.
+        bare
+          ? h('button', {
+            type: 'button', className: 'nxw-split-float',
+            title: t('splitClose'), 'aria-label': t('splitClose'),
+            onClick: () => { split.close() },
+          }, '×')
+          : null,
+        h('div', { className: 'nxw-split-body' },
+          entry === undefined
+            ? h('div', { className: 'nxw-center' },
+              h('div', { className: 'nxw-center-card' },
+                h('p', { className: 'nxw-muted' }, t('missingWorkbench')),
+                h('button', {
+                  type: 'button', className: 'nxw-btn',
+                  onClick: () => { split.close(); nav.openWorkbenches('market') },
+                }, t('viewMarket')),
+              ),
+            )
+            : h(WorkbenchBody, { entry, service, sessionId: undefined, t, nav, fill: true }),
+        ),
+        h('div', {
+          className: 'nxw-split-grip',
+          role: 'separator',
+          tabIndex: 0,
+          'aria-orientation': 'vertical',
+          'aria-label': t('splitResize'),
+          onMouseDown: startDrag,
+          onKeyDown: event => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+            event.preventDefault()
+            split.setWidth(state.width + (event.key === 'ArrowRight' ? 32 : -32))
+            split.commitWidth()
+          },
+        }),
+      )
+    }
+
+    /**
+     * The sidebar drawer: every workbench the user added, as a card.
+     *
+     * This is the product's front door, and it is the *only* list of "my
+     * workbenches" — a second one inside the main panel was pure duplication
+     * under a different name.
+     *
+     * Everything that is not a workbench the user added lives one click away, in
+     * the management page the header opens: install, add, remove, and make.
+     * The status dot stays here, because "what is running" is a glance, not a
+     * destination — the full detail is a column in that page.
+     */
+    function ProjectDrawer({ service, nav, t }) {
+      useFrameStyles()
+      const view = useWorktables(service)
+      const state = useSplit()
+      const [, bump] = useState(0)
+      const [busy, setBusy] = useState(false)
+      const [failure, setFailure] = useState(null)
+      const [notice, setNotice] = useState(null)
+
+      useEffect(() => {
+        if (service.state === null) void service.load().catch(() => {})
+        return () => {}
+      }, [service])
+      useEffect(() => runtime.subscribe(() => { bump(value => value + 1) }), [])
+
+      const added = view.added
+      const run = operation => {
+        setFailure(null)
+        setBusy(true)
+        Promise.resolve(operation())
+          .catch(error => { setFailure(errorText(t, error)) })
+          .finally(() => { setBusy(false) })
+      }
+
+      const open = entry => {
+        setFailure(null)
+        setNotice(null)
+        void nav.openWorkbench(entry.id).then(result => {
+          if (result === 'cancelled') setNotice(t('pickCancelled'))
+          else if (result === 'no-folder') setNotice(t('drawerNeedFolder'))
+          else if (result === 'no-session') setNotice(t('drawerNeedSession'))
+        }).catch(error => { setFailure(errorText(t, error)) })
+      }
+
+      const card = entry => {
+        const facts = workbenchRuntimeOf(service, entry.id, Date.now())
+        const folder = service.folderOf(entry.id)
+        const active = state.active && state.workbenchId === entry.id
+        return h('button', {
+          key: entry.id,
+          type: 'button',
+          className: 'nxw-dcard',
+          'data-active': active ? 'true' : 'false',
+          title: (folder === '' ? t('drawerNoFolder') : folder) + '\n' + entry.panelTitle,
+          'aria-pressed': active ? 'true' : 'false',
+          onClick: () => open(entry),
+        },
+          h('span', { className: 'nxw-dcard-icon' }, h(WorkbenchIcon, { icon: entry.icon, size: 17 })),
+          // The name and folder hide themselves when the column is narrow (see
+          // the container query on .nxw-drawer), so the card works in a
+          // collapsed sidebar without a toggle of our own.
+          h('span', { className: 'nxw-dcard-body' },
+            h('span', { className: 'nxw-dcard-name' }, entry.panelTitle),
+            h('span', { className: 'nxw-dcard-meta' },
+              folder === '' ? t('drawerNoFolder') : t('drawerSessionCount', { n: sessionsInFolder(folder).length }),
+            ),
+          ),
+          facts.status === 'idle' ? null : h('span', { className: 'nxw-dot-status', 'data-status': facts.status, title: t(STATUS_LABELS[facts.status]) }),
+        )
+      }
+
+      // A section-header icon button, sized and spaced like the Host's own
+      // section headers ("Workspaces") rather than as small text glyphs.
+      const iconButton = (key, label, glyph, onClick, extra = {}) => h('button', {
+        key,
+        type: 'button',
+        className: 'nxw-iconbtn',
+        title: label,
+        'aria-label': label,
+        onClick,
+        ...extra,
+      }, glyph)
+
+      /*
+       * A section header, exactly like the Host's "Workspaces" one above it:
+       * the title on the left, three icon buttons on the right.
+       *
+       *   [grid] workbenches   [spark] make a new one   [bag] the market
+       *
+       * The title is never hidden. An earlier version dropped it below a width
+       * threshold and centred the icons, which left a column of floating glyphs
+       * with no heading — the one thing a section header must not be.
+       */
+      return h('section', { className: 'nxw-drawer' },
+        h('header', { className: 'nxw-drawer-head' },
+          h('h2', { className: 'nxw-drawer-title' }, t('panel')),
+          h('div', { className: 'nxw-drawer-actions' },
+            iconButton('manage', t('drawerOpenList'), h(Glyph, { name: 'grid', size: 17 }), () => nav.openWorkbenches()),
+            iconButton('create', t('drawerCreateHint'), h(Glyph, { name: 'spark', size: 17 }), () => nav.openAuthor()),
+            iconButton('market', t('drawerOpenMarket'), h(Glyph, { name: 'bag', size: 17 }), () => nav.openWorkbenches('market')),
+          ),
+        ),
+        h('div', { className: 'nxw-drawer-list' },
+          added.length === 0
+            ? h('p', { className: 'nxw-drawer-empty' }, t('drawerEmpty'))
+            : added.map(card),
+        ),
+        failure === null ? null : h('p', { className: 'nxw-error nxw-small', role: 'alert' }, failure),
+        notice === null ? null : h('p', { className: 'nxw-muted nxw-small', role: 'status' }, notice),
+      )
+    }
+
+
     /**
      * The main-panel page: the business full page. It works with no
      * conversation, and offering the docked layout is an explicit action.
@@ -1667,61 +3359,66 @@ window.__ModuleLoader__.load({
      * unmounts whenever the user opens a conversation, and coming back to the
      * market should not mean walking back to the market.
      */
-    let rememberedPane = 'workbench'
-
-    function WorktablePage({ service, nav, t, initialPane, useSessions, useWorkspaces }) {
+    /**
+     * The management page: everything that is not "open my workbench".
+     *
+     * One page, because the alternative was a rail with five entries where three
+     * described the same thing (installed packages, the market, the control
+     * room) and one duplicated the sidebar under a different name ("my
+     * workbenches"). The drawer is the list of what you have; this page is where
+     * you add, install, watch and make.
+     *
+     * It never hosts a business panel. A panel runs in the split beside its
+     * conversation — one host, one gesture.
+     */
+    /**
+     * The workbenches page.
+     *
+     * Three tabs, because there are three questions a person has about a
+     * workbench: which ones are mine, what can I install, and what is actually
+     * on disk. They used to be three entries in a navigation rail and then one
+     * long page; tabs are the shape that keeps each answer on its own screen
+     * without a second navigation column competing with the Host's.
+     */
+    function WorkbenchesPage({ service, nav, t }) {
       useFrameStyles()
+      const [tab, setTab] = useState(rememberedTab)
       const view = useWorktables(service)
-      const sessionsList = useSessions(list => list)
-      const workspaceState = useWorkspaces(list => list)
+      const [, bump] = useState(0)
       const [busy, setBusy] = useState(false)
       const [failure, setFailure] = useState(null)
-      const [notice, setNotice] = useState(null)
-      const [confirmRemove, setConfirmRemove] = useState(false)
-      // A full-frame workbench gives its whole body to the business app, so the
-      // frame's own conversation list sits behind this toggle instead of taking
-      // space the app asked for.
-      const [showExtras, setShowExtras] = useState(false)
-      // Which of the page's three views is in front. The rail switches it; the
-      // docked seat always shows a workbench.
-      const [pane, setPane] = useState(initialPane ?? rememberedPane)
-      // A view that has been shown stays mounted and is hidden instead. Switching
-      // views must not throw away a panel's own state, and a business panel can
-      // be expensive to build. Nothing mounts before its first visit, so this
-      // costs no request the user did not ask for.
-      const [visited, setVisited] = useState(() => new Set([initialPane ?? rememberedPane]))
       const [notices, setNotices] = useState([])
-      // A `none` frame hides the rail so the panel owns the page. This is the
-      // user's way back to the frame's own navigation, and it is a toggle
-      // rather than a one-way door.
-      const [chromeOpen, setChromeOpen] = useState(false)
+      const [confirmRemove, setConfirmRemove] = useState(null)
+      const [refreshing, setRefreshing] = useState(false)
+
       const notify = useCallback((tone, text) => {
         setNotices(current => [{ id: `${String(Date.now())}-${Math.random()}`, tone, text }, ...current].slice(0, 3))
       }, [])
 
       useEffect(() => { void service.load().catch(() => {}) }, [service])
-      // Read what the profile installed whenever the registration set changes:
-      // that is when "installed but not registered" can first be said.
-      const providerIds = view.providers.map(entry => entry.id).join(',')
-      useEffect(() => {
-        void service.loadBundles()
-      }, [service, providerIds])
+      useEffect(() => runtime.subscribe(() => { bump(value => value + 1) }), [])
+      useEffect(() => { runtime.refresh() }, [])
 
-      const diagnostics = service.diagnostics
-      const [refreshing, setRefreshing] = useState(false)
+      const providerIds = view.providers.map(entry => entry.id).join(',')
+      useEffect(() => { void service.loadBundles() }, [service, providerIds])
+
       const refreshFacts = useCallback(() => {
         setRefreshing(true)
         void service.loadBundles().finally(() => { setRefreshing(false) })
       }, [service])
 
+      const choose = useCallback(next => {
+        rememberedTab = next
+        setTab(next)
+      }, [])
+
       const state = view.state
       const added = view.added
-      const active = added.find(entry => entry.id === (state?.active ?? null)) ?? added[0]
+      const available = view.available
 
       const run = useCallback(async operation => {
         setBusy(true)
         setFailure(null)
-        setNotice(null)
         try {
           await operation()
         } catch (error) {
@@ -1731,53 +3428,15 @@ window.__ModuleLoader__.load({
         }
       }, [t])
 
-      const bound = useMemo(() => {
-        if (active === undefined || state === null) return []
-        return Object.entries(state.sessionBindings)
-          .filter(([, owner]) => owner === active.id)
-          .map(([sessionId]) => {
-            const summary = sessionsList?.byId?.[sessionId]
-            return {
-              sessionId,
-              title: summary?.displayTitle ?? sessionId,
-              updatedAt: summary?.updatedAt ?? null,
-              recent: state.recentSessions[active.id] === sessionId,
-            }
-          })
-          .sort((left, right) => (left.recent !== right.recent ? (left.recent ? -1 : 1) : (right.updatedAt ?? 0) - (left.updatedAt ?? 0)))
-      }, [active, sessionsList, state])
+      const openWorkbench = useCallback(id => {
+        void run(async () => {
+          const result = await nav.openWorkbench(id)
+          if (result === 'cancelled') notify('ok', t('pickCancelled'))
+          else if (result === 'needs-folder') notify('error', t('drawerNeedFolder'))
+        })
+      }, [nav, notify, run, t])
 
-      /**
-       * Switch views and remember the choice: leaving the page for a
-       * conversation and coming back should land where the user was.
-       */
-      const choosePane = useCallback(next => {
-        rememberedPane = next
-        setPane(next)
-        setVisited(current => (current.has(next) ? current : new Set([...current, next])))
-      }, [])
-
-      // The chrome toggle belongs to the `none` panel in front; switching away
-      // from it must not leave the rail in a state that panel chose.
-      useEffect(() => {
-        if (active?.frame !== 'none') setChromeOpen(false)
-      }, [active?.id, active?.frame])
-
-      /* ---- shared chrome -------------------------------------------------- */
-
-      const rail = () => h(Switcher, {
-        t,
-        added,
-        activeId: active?.id ?? null,
-        busy,
-        view: pane,
-        onView: choosePane,
-        onSelect: id => void run(() => service.activate(id)),
-        onPin: id => void run(() => service.setPinned(id, true)),
-        onUnpin: id => void run(() => service.setPinned(id, false)),
-        onRemove: () => setConfirmRemove(true),
-      })
-
+      const diagnostics = service.diagnostics
       const pageNotices = () => h(React.Fragment, null,
         notices.map(note => h('p', {
           key: note.id,
@@ -1785,16 +3444,10 @@ window.__ModuleLoader__.load({
           role: note.tone === 'error' ? 'alert' : 'status',
         }, note.text)),
         failure === null ? null : h('p', { className: 'nxw-error', role: 'alert' }, failure),
-        notice === null ? null : h('p', { className: 'nxw-note', role: 'status' }, notice),
         h(DiagnosticBanner, { t, diagnostics, service, onRefresh: refreshFacts, refreshing }),
       )
 
-      /**
-       * First paint, before the document arrives.
-       *
-       * A skeleton rather than one line of text: the frame knows the shape it is
-       * about to draw, so the page does not jump when it does.
-       */
+      /** First paint: a skeleton, because the page knows the shape it will draw. */
       const loading = () => {
         if (view.failure !== null) {
           return h('div', { className: 'nxw-center' },
@@ -1809,255 +3462,227 @@ window.__ModuleLoader__.load({
         const bar = (width, height) => h('span', { className: 'nxw-sk-bar', style: { width, height } })
         return h('div', { className: 'nxw-sk', 'aria-busy': 'true', 'role': 'status', 'aria-label': t('loading') },
           bar('42%', '13px'),
-          h('div', { className: 'nxw-sk-card' },
-            bar('58%', '12px'),
-            bar('92%', '10px'),
-            bar('74%', '10px'),
-          ),
-          h('div', { className: 'nxw-sk-card' },
-            bar('36%', '12px'),
-            bar('86%', '10px'),
-          ),
+          h('div', { className: 'nxw-sk-card' }, bar('58%', '12px'), bar('92%', '10px'), bar('74%', '10px')),
+          h('div', { className: 'nxw-sk-card' }, bar('36%', '12px'), bar('86%', '10px')),
         )
       }
 
-      /* ---- the other views ------------------------------------------------ */
-
-      /** Market, Installed and Make a workbench. */
-      const otherPane = which => h('div', { className: 'nxw-scroll' },
-        h('div', { style: { padding: '12px clamp(14px, 3vw, 36px) 0', display: 'grid', gap: 8 } }, pageNotices()),
-        which === 'market'
-          ? h(MarketView, {
-            t,
-            service,
-            addedIds: added.map(entry => entry.id),
-            // Adding from the market is an invitation to go and use it, so the
-            // page follows through instead of leaving the user on a list.
-            onAdd: id => void run(async () => {
-              await service.add(id)
-              choosePane('workbench')
-            }),
-            onNotice: notify,
-            onAuthor: () => choosePane('author'),
-          })
-          : which === 'installed'
-            ? h(InstalledView, { t, service })
-            : h(AuthorView, { t, service, nav, onNotice: notify }),
-      )
-
-      /* ---- the workbench view --------------------------------------------- */
-
-      const sessionsCard = () => h('section', { className: 'nxw-card' },
-        h('div', { className: 'nxw-card-head' },
-          h('h2', { className: 'nxw-card-title' }, t('sessions')),
-          h('button', {
-            type: 'button', className: 'nxw-btn', disabled: busy,
-            onClick: () => void run(async () => {
-              const result = await nav.startWorkbenchSession(active, { workspaces: workspaceState })
-              if (result === 'cancelled') setNotice(t('pickCancelled'))
-            }),
-          }, t('startSession')),
-        ),
-        h('p', { className: 'nxw-muted nxw-small' }, t('sessionsUnfiltered')),
-        bound.length === 0
-          ? h('p', { className: 'nxw-muted nxw-small' }, t('sessionsEmpty'))
-          : h('div', { className: 'nxw-list' }, bound.map(session => h('div', { className: 'nxw-row', key: session.sessionId },
-            h('div', { className: 'nxw-row-main' },
-              h('span', { className: 'nxw-row-title' }, session.title),
-              h('span', { className: 'nxw-row-meta' }, relative(t, session.updatedAt)),
-            ),
-            session.recent ? h('span', { className: 'nxw-chip' }, t('lastOpened')) : null,
-            h('button', {
-              type: 'button', className: 'nxw-btn', disabled: busy,
-              'aria-label': `${t('open')} ${session.title}`,
-              onClick: () => void run(async () => {
-                await service.setRecentSession(active.id, session.sessionId)
-                nav.openSession(session.sessionId)
-              }),
-            }, t('open')),
-          ))),
-      )
-
-      /** Title and actions for the workbench in front. */
-      const header = () => h('header', { className: 'nxw-head' },
-        h('div', { className: 'nxw-head-main' },
-          h('div', { className: 'nxw-head-row' },
-            h('span', { className: 'nxw-item-glyph' }, h(WorkbenchIcon, { icon: active.icon, size: 22 })),
-            h('h2', { className: 'nxw-title' }, active.panelTitle),
-            active.pinned ? h('span', { className: 'nxw-chip' }, t('pinned')) : null,
-            active.favorite ? h('span', { className: 'nxw-chip' }, t('favorite')) : null,
-          ),
-          active.description === '' ? null : h('p', { className: 'nxw-sub' }, active.description),
-          h('div', { className: 'nxw-meta' },
-            h('span', null, `${String(bound.length)} · ${t('sessions')}`),
-            active.audience === '' ? null : h('span', null, active.audience),
-          ),
-        ),
-        h('div', { className: 'nxw-actions' },
-          h('button', {
-            type: 'button', className: 'nxw-btn nxw-btn-primary', disabled: busy,
-            title: t('openDockHint'),
-            onClick: () => void run(async () => {
-              if (nav.openDock() !== true) setFailure(t('dockNeedsSession'))
-            }),
-          }, t('openDock')),
-          h('button', {
-            type: 'button', className: 'nxw-btn', disabled: busy,
-            onClick: () => void run(() => service.setFavorite(active.id, !active.favorite)),
-          }, active.favorite ? t('unfavorite') : t('favorite')),
-          active.frame !== 'card'
-            ? h('button', {
-              type: 'button', className: 'nxw-btn nxw-btn-ghost', disabled: busy,
-              'aria-expanded': showExtras ? 'true' : 'false',
-              onClick: () => setShowExtras(value => !value),
-            }, `${t('sessions')} (${String(bound.length)})`)
-            : null,
-        ),
-      )
-
-      /** The business panel of the active workbench, with or without a frame. */
-      const activeBody = () => {
-        // `none`: the panel is a whole application with its own chrome, so the
-        // frame keeps nothing but a control back to its own views. The control
-        // is not decoration — without it the market and the installed list have
-        // no way in, which is exactly the dead end this page shipped once.
-        if (active.frame === 'none') {
-          return h(React.Fragment, null,
-            h('div', { className: 'nxw-frame-body' },
-              h(WorkbenchBody, { entry: active, service, sessionId: undefined, t, nav, fill: true }),
-            ),
-            h('button', {
-              type: 'button',
-              className: 'nxw-exit',
-              title: chromeOpen ? t('hideFrameChrome') : t('backToFrame'),
-              'aria-label': chromeOpen ? t('hideFrameChrome') : t('backToFrame'),
-              'aria-expanded': chromeOpen ? 'true' : 'false',
-              onClick: () => setChromeOpen(value => !value),
-            }, h(WorktableIcon, { size: 15 })),
-          )
-        }
-        // `body`: the panel fills everything under the frame's header. The
-        // header stays because it carries the frame's own actions, not the
-        // business app's title.
-        if (active.frame === 'body') {
-          return h(React.Fragment, null,
-            h('div', { className: 'nxw-frame-head', style: { padding: '14px clamp(14px, 3vw, 36px) 8px' } }, pageNotices(), header()),
-            showExtras ? h('div', { className: 'nxw-frame-extras' }, sessionsCard()) : null,
-            h('div', { className: 'nxw-frame-body' },
-              h(WorkbenchBody, { entry: active, service, sessionId: undefined, t, nav, fill: true }),
-            ),
-          )
-        }
-        return h('div', { className: 'nxw-scroll' },
-          h('div', { className: 'nxw-inner' },
-            pageNotices(),
-            header(),
-            h('section', { className: 'nxw-card' },
-              h('div', { className: 'nxw-card-head' },
-                h('h2', { className: 'nxw-card-title' }, active.panelTitle),
-                active.requirements === '' ? null : h('span', { className: 'nxw-muted nxw-small' }, active.requirements),
-              ),
-              h(WorkbenchBody, { entry: active, service, sessionId: undefined, t, nav }),
-            ),
-            sessionsCard(),
-          ),
-        )
-      }
-
-      const workbenchPane = () => {
-        if (state === null) return loading()
-        // A frame with no workbench plugin at all is a different state from
-        // "registered but not added", and the copy has to say which one this is.
-        //
-        // The notices belong here most of all: "I installed a workbench and
-        // nothing appeared" usually means a plugin that failed to register, and
-        // this is the state that has to explain it rather than hide it.
-        if (view.providers.length === 0) {
-          return h('div', { className: 'nxw-scroll' },
-            h('div', { className: 'nxw-inner' },
-              pageNotices(),
-              h('section', { className: 'nxw-banner' },
-                h('h2', { className: 'nxw-banner-title' }, t('emptyTitle')),
-                h('p', { className: 'nxw-muted' }, t('emptyBody')),
-                h('p', { className: 'nxw-muted nxw-small' }, t('emptyHint')),
-                h('div', { className: 'nxw-actions' },
-                  h('button', { type: 'button', className: 'nxw-btn nxw-btn-primary', onClick: () => choosePane('market') }, t('viewMarket')),
-                  h('button', { type: 'button', className: 'nxw-btn', onClick: () => choosePane('author') }, t('authorTitle')),
-                ),
-              ),
-            ),
-          )
-        }
-        if (active !== undefined) return activeBody()
-        return h('div', { className: 'nxw-scroll' },
-          h('div', { className: 'nxw-inner' },
-            pageNotices(),
-            h('section', { className: 'nxw-banner' },
-              h('h2', { className: 'nxw-banner-title' }, added.length === 0 ? t('noneAddedTitle') : t('emptyTitle')),
-              added.length === 0
-                ? h('p', { className: 'nxw-muted' },
-                  t('noneAddedBody', { names: view.providers.map(entry => entry.title).join('、') }))
-                : h('p', { className: 'nxw-muted' }, t('emptyBody')),
-              h('div', { className: 'nxw-list' }, view.providers.map(entry => h('div', { className: 'nxw-row', key: entry.id },
-                h('span', { className: 'nxw-item-glyph' }, h(WorkbenchIcon, { icon: entry.icon, size: 17 })),
-                h('div', { className: 'nxw-row-main' },
-                  h('span', { className: 'nxw-row-title' }, entry.title),
-                  h('span', { className: 'nxw-row-meta' }, entry.description),
-                ),
-                h('button', {
-                  type: 'button', className: 'nxw-btn nxw-btn-primary', disabled: busy,
-                  onClick: () => void run(() => service.add(entry.id)),
-                }, t('add')),
-              ))),
-            ),
-          ),
-        )
-      }
-
-      /*
-       * The rail is part of the page in *every* state, and the view is decided
-       * only inside the body. Making the rail conditional — or returning a
-       * full-frame panel before the view branch — left the market, the installed
-       * list and the authoring guide permanently unreachable whenever a
-       * `customFrame` workbench was active, and unreachable at all in the empty
-       * and no-plugin states. The buttons still highlighted, so it read as a
-       * dead UI rather than a missing branch.
+      /**
+       * One workbench, with what it is doing and the one action that applies.
+       *
+       * Status belongs on the row it describes. It used to be a separate grid of
+       * cards that duplicated every workbench to answer a question that only
+       * makes sense beside the thing it is about.
        */
-      // A `none` frame hides the rail while a workbench is in front, so the
-      // panel gets the whole page; the view still has to win over the panel, so
-      // the rail comes back for the market and the authoring guide.
-      const railHidden = pane === 'workbench' && active?.frame === 'none' && !chromeOpen
+      const workbenchRow = (entry, isAdded) => {
+        const facts = isAdded ? workbenchRuntimeOf(service, entry.id, Date.now()) : null
+        const folder = service.folderOf(entry.id)
+        const count = folder === '' ? 0 : sessionsInFolder(folder).length
+        const unacknowledged = facts !== null && facts.identity !== null && !facts.acked
+        return h('div', { className: 'nxw-wrow', key: entry.id, 'data-status': facts?.status ?? 'idle' },
+          h('span', { className: 'nxw-item-glyph' }, h(WorkbenchIcon, { icon: entry.icon, size: 19 })),
+          h('div', { className: 'nxw-row-main' },
+            h('div', { className: 'nxw-row-title-row' },
+              h('span', { className: 'nxw-row-title' }, entry.panelTitle ?? entry.title),
+              isAdded && entry.pinned ? h('span', { className: 'nxw-chip' }, t('pinned')) : null,
+              facts === null || facts.status === 'idle'
+                ? null
+                : h('span', { className: 'nxw-status', 'data-status': facts.status },
+                  h('span', { className: 'nxw-dot' }),
+                  t(STATUS_LABELS[facts.status])),
+            ),
+            h('span', { className: 'nxw-row-meta' },
+              [
+                folder === '' ? t('drawerNoFolder') : `${t('drawerSessionCount', { n: count })} · ${folder}`,
+                entry.description === undefined || entry.description === '' ? null : entry.description,
+                facts?.status === 'done' ? t('runEndedHint') : null,
+              ].filter(part => part !== null).join(' — ')),
+          ),
+          h('div', { className: 'nxw-row-actions' },
+            unacknowledged && facts.status === 'need'
+              ? h('button', {
+                type: 'button', className: 'nxw-btn nxw-btn-ghost', disabled: busy,
+                onClick: () => void run(() => service.setAck(facts.focus.id, facts.identity)),
+              }, t('consoleAck'))
+              : null,
+            isAdded
+              ? h('button', {
+                type: 'button', className: 'nxw-btn nxw-btn-primary', disabled: busy,
+                onClick: () => openWorkbench(entry.id),
+              }, t('setupOpen'))
+              : h('button', {
+                type: 'button', className: 'nxw-btn', disabled: busy,
+                onClick: () => void run(async () => {
+                  await service.add(entry.id)
+                  openWorkbench(entry.id)
+                }),
+              }, t('add')),
+            isAdded
+              ? h('button', {
+                type: 'button', className: 'nxw-btn nxw-btn-ghost', disabled: busy,
+                title: entry.pinned ? t('unpin') : t('pin'),
+                'aria-label': entry.pinned ? t('unpin') : t('pin'),
+                onClick: () => void run(() => service.setPinned(entry.id, !entry.pinned)),
+              }, entry.pinned ? t('unpin') : t('pin'))
+              : null,
+            isAdded
+              ? h('button', {
+                type: 'button', className: 'nxw-btn nxw-btn-ghost nxw-btn-danger', disabled: busy,
+                onClick: () => setConfirmRemove(entry),
+              }, t('remove'))
+              : null,
+          ),
+        )
+      }
 
-      return h('div', { className: 'nxw-root' },
-        railHidden ? null : rail(),
-        h('div', { className: 'nxw-main' },
-          [...visited].map(which => h('div', {
-            key: which,
-            className: 'nxw-pane',
-            // `hidden` keeps a stale view out of the tab order and off the
-            // accessibility tree; the stylesheet makes sure it also leaves the
-            // layout, since a class that sets `display` would otherwise win.
-            hidden: which !== pane,
-          }, which === 'workbench' ? workbenchPane() : otherPane(which))),
+      const mineTab = () => h(React.Fragment, null,
+        h('section', { className: 'nxw-card' },
+          h('div', { className: 'nxw-card-head' },
+            h('h2', { className: 'nxw-card-title' }, t('sectionMine')),
+            h('span', { className: 'nxw-muted nxw-small' }, t('manageConsoleNote')),
+          ),
+          view.providers.length === 0
+            ? h('div', { className: 'nxw-banner' },
+              h('h2', { className: 'nxw-banner-title' }, t('emptyTitle')),
+              h('p', { className: 'nxw-muted' }, t('emptyBody')),
+              h('p', { className: 'nxw-muted nxw-small' }, t('emptyHint')),
+            )
+            : null,
+          view.providers.length !== 0 && added.length === 0
+            ? h('div', { className: 'nxw-empty-row' },
+              h('p', { className: 'nxw-muted' }, t('drawerEmpty')),
+              h('button', { type: 'button', className: 'nxw-btn', onClick: () => choose('market') }, t('sectionMarket')))
+            : null,
+          added.length === 0
+            ? null
+            : h('div', { className: 'nxw-list' }, added.map(entry => workbenchRow(entry, true))),
         ),
-        confirmRemove && active !== undefined
-          ? h(ConfirmDialog, {
+        // Registered but not added: the list that makes removal reversible.
+        available.length === 0
+          ? null
+          : h('section', { className: 'nxw-card' },
+            h('div', { className: 'nxw-card-head' },
+              h('h2', { className: 'nxw-card-title' }, t('sectionAvailable')),
+              h('span', { className: 'nxw-muted nxw-small' }, String(available.length)),
+            ),
+            h('p', { className: 'nxw-muted nxw-small' }, t('availableHint')),
+            h('div', { className: 'nxw-list' }, available.map(entry => workbenchRow(entry, false))),
+          ),
+      )
+
+      if (state === null) return loading()
+
+      const tabs = [
+        { id: 'mine', label: t('sectionMine') },
+        { id: 'market', label: t('sectionMarket') },
+        { id: 'installed', label: t('sectionInstalled') },
+      ]
+
+      return h('div', { className: 'nxw-page' },
+        // Two rows, because one row made three different controls look alike:
+        // the title, the way out, and the tabs all sat on the same line at the
+        // same weight, and "back to the conversation" read as another tab.
+        h('header', { className: 'nxw-page-head' },
+          h('h1', { className: 'nxw-title' }, t('manageTitle')),
+          h('button', {
+            type: 'button', className: 'nxw-btn nxw-btn-ghost', onClick: () => nav.closeManagement(),
+          }, t('manageClose')),
+        ),
+        h('div', { className: 'nxw-tabs', role: 'tablist', 'aria-label': t('manageTitle') },
+          tabs.map(entry => h('button', {
+            key: entry.id,
+            type: 'button',
+            role: 'tab',
+            className: 'nxw-tab',
+            'aria-selected': tab === entry.id ? 'true' : 'false',
+            onClick: () => choose(entry.id),
+          }, entry.label)),
+        ),
+        h('div', { className: 'nxw-scroll' },
+          h('div', { className: 'nxw-inner' },
+            pageNotices(),
+            tab === 'mine'
+              ? mineTab()
+              : tab === 'market'
+                ? h(MarketView, {
+                  t,
+                  service,
+                  nav,
+                  addedIds: added.map(entry => entry.id),
+                  onAdd: id => void run(async () => { await service.add(id) }),
+                  onOpen: id => openWorkbench(id),
+                  onNotice: notify,
+                  onAuthor: () => nav.openAuthor(),
+                })
+                : h(InstalledView, { t, service }),
+          ),
+        ),
+        confirmRemove === null
+          ? null
+          : h(ConfirmDialog, {
             t,
-            title: t('removeTitle', { title: active.panelTitle }),
+            title: t('removeTitle', { title: confirmRemove.panelTitle ?? confirmRemove.title }),
             body: t('removeBody'),
             confirmLabel: t('remove'),
             destructive: true,
             busy,
             failure,
-            onCancel: () => { setConfirmRemove(false); setFailure(null) },
+            onCancel: () => { setConfirmRemove(null); setFailure(null) },
             onConfirm: () => void run(async () => {
-              await service.remove(active.id)
-              setConfirmRemove(false)
+              await service.remove(confirmRemove.id)
+              setConfirmRemove(null)
             }),
-          })
-          : null,
+          }),
       )
     }
+
+    /**
+     * The make-a-workbench page.
+     *
+     * It has its own page rather than a section at the bottom of a long list,
+     * because it is a different activity: everything else on these pages is
+     * choosing among workbenches that exist, and this one starts a new project.
+     */
+    function AuthorPage({ service, nav, t }) {
+      useFrameStyles()
+      const [notices, setNotices] = useState([])
+      const notify = useCallback((tone, text) => {
+        setNotices(current => [{ id: `${String(Date.now())}-${Math.random()}`, tone, text }, ...current].slice(0, 3))
+      }, [])
+
+      /**
+       * Generating a workbench makes it yours: it is added and opened, which is
+       * also where its folder is chosen. Anything less leaves the user hunting
+       * for what they just created.
+       */
+      const openFresh = useCallback(async name => {
+        await service.add(name)
+        const result = await nav.openWorkbench(name)
+        if (result === 'cancelled') notify('ok', t('pickCancelled'))
+        else if (result === 'needs-folder') notify('error', t('drawerNeedFolder'))
+      }, [nav, notify, service, t])
+
+      return h('div', { className: 'nxw-page' },
+        // The page owns the title, so the form below does not repeat it.
+        h('header', { className: 'nxw-page-head' },
+          h('h1', { className: 'nxw-title' }, t('drawerCreate')),
+          h('button', {
+            type: 'button', className: 'nxw-btn nxw-btn-ghost', onClick: () => nav.openWorkbenches(),
+          }, t('manageClose')),
+        ),
+        h('div', { className: 'nxw-scroll' },
+          h('div', { className: 'nxw-inner' },
+            notices.map(note => h('p', {
+              key: note.id,
+              className: note.tone === 'error' ? 'nxw-error' : 'nxw-note',
+              role: note.tone === 'error' ? 'alert' : 'status',
+            }, note.text)),
+            h(AuthorView, { t, service, nav, onNotice: notify, onCreated: openFresh }),
+          ),
+        ),
+      )
+    }
+
 
     /**
      * The docked seat: the same business panel in the right Sidebar beside the
@@ -2102,7 +3727,12 @@ window.__ModuleLoader__.load({
               onChange: event => { void service.activate(event.target.value) },
             }, added.map(entry => h('option', { key: entry.id, value: entry.id }, entry.panelTitle))),
           ),
-          h('button', { type: 'button', className: 'nxw-btn nxw-btn-ghost', onClick: () => nav.openWorktable() }, t('openPage')),
+          // One navigation control, and it is the split — not another way to
+          // open something.
+          h('button', {
+            type: 'button', className: 'nxw-btn nxw-btn-ghost',
+            onClick: () => void nav.openWorkbench(active.id),
+          }, t('setupOpen')),
         ),
         h('div', { className: 'nxw-tabpane-scroll' },
           h('div', { className: 'nxw-inner', style: { padding: '14px 14px 28px' } },
@@ -2149,6 +3779,17 @@ window.__ModuleLoader__.load({
     }
 
     return {
+      // The split engine and the folder derivation are the two pieces that can
+      // silently do the wrong thing (a margin that never restores, a
+      // conversation filed under the wrong directory). They are exported for
+      // the test suite; the Host reads only `inject` and `apply`.
+      __test: {
+        split, sessionsInFolder, readUiPrefs, samePath,
+        // The page's tab lives in module scope, as it does in the browser; this
+        // is how a harness puts the page on a tab without a click.
+        setTab: value => { rememberedTab = value },
+        getTab: () => rememberedTab,
+      },
       // `locale` is a service too: Cordis throws when a plugin reads a service
       // it did not declare, so both are listed even though one is a store of
       // dictionaries and the other a slot registry.
@@ -2159,6 +3800,51 @@ window.__ModuleLoader__.load({
 
         const service = createService(ctx)
         ctx.effect(() => ctx.reflect.provide('workbenches', service), 'nx-worktable: workbenches service')
+
+        /*
+         * Live conversation state, when the composition provides it.
+         *
+         * Each source is optional and independent: without any of them the frame
+         * still registers, still hosts panels, and the control room says it
+         * cannot read status. That is the same degradation rule the docked seat
+         * follows, and it is why none of these three is in `inject`.
+         */
+        ctx.inject(['sessions'], scoped => {
+          const list = scoped.sessions?.list
+          if (list === undefined || list === null || typeof list.getSnapshot !== 'function') return
+          runtime.list = list
+          scoped.effect(() => {
+            const dispose = typeof list.subscribe === 'function' ? list.subscribe(() => { runtime.refresh() }) : () => {}
+            runtime.refresh()
+            return () => {
+              dispose()
+              if (runtime.list === list) runtime.list = null
+            }
+          }, 'nx-worktable: session rows')
+        })
+        ctx.inject(['uiSession'], scoped => {
+          const status = scoped.uiSession?.sessionStatus
+          if (status === undefined || status === null || typeof status.getSnapshot !== 'function') return
+          runtime.status = status
+          scoped.effect(() => {
+            const dispose = typeof status.subscribe === 'function' ? status.subscribe(() => { runtime.refresh() }) : () => {}
+            runtime.refresh()
+            return () => {
+              dispose()
+              if (runtime.status === status) runtime.status = null
+            }
+          }, 'nx-worktable: session status')
+        })
+        // Timings only, read on demand: subscribing to it would make the frame
+        // follow every turn, and a status board does not need that.
+        ctx.inject(['uiConversation'], scoped => {
+          const conversation = scoped.uiConversation
+          if (conversation === undefined || conversation === null || typeof conversation.binding !== 'function') return
+          runtime.conversation = conversation
+          scoped.effect(() => () => {
+            if (runtime.conversation === conversation) runtime.conversation = null
+          }, 'nx-worktable: turn timings')
+        })
 
         /**
          * Navigation and workspace access the frame offers to business panels.
@@ -2179,15 +3865,56 @@ window.__ModuleLoader__.load({
             layout.selectPanel(PANEL_ID)
             return true
           },
-          openDock() {
+          /**
+           * The docked fallback: a real right-Sidebar tab.
+           *
+           * A tab type needs an address it claims (`patterns` + `canOpen`); the
+           * earlier version registered only a title, so `openTab` had nowhere to
+           * land and the seat never appeared. The address names the workbench so
+           * the tab can say which one it is.
+           */
+          openDock(workbenchId) {
             const side = ctx.get('sidebarRight')
-            if (side === undefined || typeof side.openTab !== 'function') return false
+            if (side === undefined) return false
+            const address = `nxw-workbench://${encodeURIComponent(workbenchId ?? '')}`
             try {
-              side.openTab(TAB_KIND)
-              return true
+              if (typeof side.openResource === 'function') {
+                side.openResource(address)
+                return true
+              }
+              if (typeof side.openTab === 'function') {
+                side.openTab(TAB_KIND)
+                return true
+              }
+              return false
             } catch {
               return false
             }
+          },
+          /**
+           * Open the workbenches page, at a tab when one is named.
+           * @param {'mine' | 'market' | 'installed'} [tab] - which tab to show.
+           */
+          openWorkbenches(tab) {
+            const layout = ctx.get('layout')
+            if (layout === undefined || typeof layout.selectPanel !== 'function') return false
+            if (typeof tab === 'string') rememberedTab = tab
+            layout.selectPanel(PANEL_ID)
+            return true
+          },
+          /** Open the make-a-workbench page: a different activity, its own page. */
+          openAuthor() {
+            const layout = ctx.get('layout')
+            if (layout === undefined || typeof layout.selectPanel !== 'function') return false
+            layout.selectPanel(AUTHOR_PANEL_ID)
+            return true
+          },
+          /** Leave the management page and go back to the conversation. */
+          closeManagement() {
+            const layout = ctx.get('layout')
+            if (layout === undefined || typeof layout.selectPanel !== 'function') return false
+            layout.selectPanel(null)
+            return true
           },
           /**
            * The Host's own directory picker.
@@ -2210,6 +3937,117 @@ window.__ModuleLoader__.load({
             return { ui, registry }
           },
           /**
+           * Open one workbench the way the product promises: its panel on the
+           * left, the conversation that lives in its folder on the right.
+           *
+           * The order matters. The folder is decided first, because it is what
+           * selects the conversation; the conversation is opened next, because
+           * the Host owns which one is in front; only then is there a frame to
+           * make room beside, and only then can the split anchor.
+           *
+           * @param {string} workbenchId - the workbench to open.
+           * @returns {Promise<'ok' | 'cancelled' | 'no-folder' | 'no-session' | 'needs-folder'>} the outcome.
+           */
+          async openWorkbench(workbenchId) {
+            const entry = service.provider(workbenchId)
+            if (entry === undefined) return 'no-session'
+            // Opening a workbench is also selecting it: the drawer's cards and
+            // the frame's own "active" mean the same thing.
+            try {
+              await service.activate(workbenchId)
+            } catch {}
+            let folder = service.folderOf(workbenchId)
+            if (folder === '') {
+              let picked
+              try {
+                picked = await nav.pickDirectory()
+              } catch {
+                return 'needs-folder'
+              }
+              if (picked === null || picked === undefined) return 'cancelled'
+              try {
+                await service.setFolder(workbenchId, picked)
+              } catch {
+                return 'needs-folder'
+              }
+              folder = picked
+            }
+            const candidates = sessionsInFolder(folder)
+            if (candidates.length > 0) return await nav.showSession(workbenchId)
+            // A folder with no conversation is a dead end unless the frame can
+            // make one, and making one is exactly what a workbench is for.
+            const created = await nav.startWorkbenchSession(entry, {})
+            if (created === 'cancelled') return 'cancelled'
+            return await nav.showSession(workbenchId, created)
+          },
+          /**
+           * Anchor the split now, or as soon as the conversation frame exists.
+           *
+           * A bounded retry rather than a promise the caller awaits: the user
+           * sees the conversation immediately, and the panel arrives a frame
+           * later. When no frame ever appears — a composition without the
+           * conversation panel — the docked seat takes over instead.
+           */
+          attachSplit(workbenchId, timeoutMs = 1500) {
+            if (split.open(workbenchId)) return
+            const started = Date.now()
+            // Captured so a close while this is waiting calls the whole attempt
+            // off, instead of re-opening what the user just dismissed.
+            const epoch = split.epoch
+            const attempt = () => {
+              if (split.epoch !== epoch) return
+              if (split.open(workbenchId)) return
+              if (Date.now() - started >= timeoutMs) {
+                // No conversation frame to make room beside: fall back to the
+                // right Sidebar, which is a published surface, not surgery.
+                nav.openDock(workbenchId)
+                return
+              }
+              setTimeout(attempt, 60)
+            }
+            setTimeout(attempt, 60)
+          },
+          /**
+           * Put a conversation on screen beside a workbench — the one gesture.
+           *
+           * Every way of getting a workbench in front of a conversation goes
+           * through here. Having several ways ("open beside", the page's own
+           * Open buttons, the drawer, the created-workbench flow) is how a
+           * product ends up with four buttons doing four different things, which
+           * is exactly what this replaced.
+           *
+           * @param {string} workbenchId - the workbench to show.
+           * @param {string | null} [sessionId] - the conversation, or null for "whichever is newest in the folder".
+           * @returns {Promise<string>} 'ok' | 'no-workbench' | 'no-session'.
+           */
+          async showSession(workbenchId, sessionId = null) {
+            const entry = service.provider(workbenchId)
+            if (entry === undefined) return 'no-workbench'
+            let target = sessionId
+            if (target === null) {
+              const folder = service.folderOf(workbenchId)
+              const candidates = sessionsInFolder(folder)
+              const recent = service.state?.recentSessions?.[workbenchId]
+              target = (candidates.find(row => row.id === recent) ?? candidates[0])?.id ?? null
+            }
+            if (target === null) return 'no-session'
+            try {
+              await service.activate(workbenchId)
+            } catch {}
+            nav.openSession(target)
+            // The conversation must be the main column's panel before there is a
+            // frame to stand beside, so the management surface steps aside.
+            const layout = ctx.get('layout')
+            if (layout !== undefined && typeof layout.selectPanel === 'function') {
+              try { layout.selectPanel(null) } catch {}
+            }
+            nav.attachSplit(workbenchId)
+            try {
+              await service.setRecentSession(workbenchId, target)
+            } catch {}
+            return 'ok'
+          },
+          /**
            * Create (or reuse) a blank conversation in a workspace the user
            * chooses, claim it for the workbench, then open it. A cancelled
            * picker leaves no workspace, conversation or claim behind.
@@ -2219,35 +4057,75 @@ window.__ModuleLoader__.load({
             const access = nav.workspaces()
             if (access === undefined) throw Object.assign(new Error(t('noWorkspace')), { code: 'invalid-field' })
             const { ui, registry } = access
+            const resolveWorkspace = async path => {
+              const known = options.workspaces?.items?.find(item => item.path === path)
+              return known === undefined ? (await registry.create({ path })).workspaceId : known.workspaceId
+            }
             let workspaceId = options.workspaceId
+            let picked
+            // A workbench that already has a folder starts there: asking again
+            // every time would make the folder a decoration. Asking for another
+            // one is an explicit action (`pick: true`), not the default.
+            const folder = service.folderOf(entry.id)
+            if (workspaceId === undefined && options.pick !== true && folder !== '') {
+              workspaceId = await resolveWorkspace(folder)
+            }
             if (workspaceId === undefined) {
               if (typeof ui.pickDirectory !== 'function') throw Object.assign(new Error(t('noWorkspace')), { code: 'invalid-field' })
-              const picked = await ui.pickDirectory()
+              picked = await ui.pickDirectory()
               if (picked === null || picked === undefined) return 'cancelled'
-              const known = options.workspaces?.items?.find(item => item.path === picked)
-              workspaceId = known === undefined
-                ? (await registry.create({ path: picked })).workspaceId
-                : known.workspaceId
+              workspaceId = await resolveWorkspace(picked)
             }
             const sessionId = await ui.connectWorkspace(workspaceId)
             await service.bindSession(sessionId, entry.id)
+            // The first folder a workbench gets is the one the user chose here;
+            // after that it is only ever changed by hand.
+            if (picked !== undefined && service.folderOf(entry.id) === '') {
+              await service.setFolder(entry.id, picked)
+            }
             nav.openSession(sessionId)
             return sessionId
           },
         }
 
-        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-          name: 'sidebar.panellist',
-          id: PANEL_ID,
-          order: 6,
-          label: () => tt('panel'),
-        }, WorktableIcon))
-
+        /*
+         * No entry in the sidebar's panel list.
+         *
+         * These pages are reached from the worktable drawer at the bottom of the
+         * sidebar, beside the workbenches they are about. A second entry in the
+         * panel list ("Worktable") was a third navigation for the same two
+         * destinations, and it sat among Plugins and Build center where nothing
+         * about workbenches belongs.
+         */
         ctx.slots.inject('main', () => ctx.slots.register({
           name: 'main',
           key: PANEL_ID,
           inject: () => ({ service, nav, t: tt }),
-        }, WorktablePage))
+        }, WorkbenchesPage))
+
+        ctx.slots.inject('main', () => ctx.slots.register({
+          name: 'main',
+          key: AUTHOR_PANEL_ID,
+          inject: () => ({ service, nav, t: tt }),
+        }, AuthorPage))
+
+        // The front door: every added workbench as a card in the sidebar.
+        ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+          name: 'sidebar.footer.action',
+          id: PANEL_ID,
+          order: 10,
+          inject: () => ({ service, nav, t: tt }),
+        }, ProjectDrawer))
+
+        // The split workspace: the workbench pane, standing beside the Host's
+        // own conversation. It renders in the frame-wide overlay because the
+        // Host gives a plugin one surface, not two columns.
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+          name: 'shell.overlay',
+          id: 'nx-worktable-split',
+          order: 100,
+          inject: () => ({ service, nav, t: tt }),
+        }, SplitOverlay))
 
         ctx.slots.inject('sidebar.session.row.trailing', () => ctx.slots.register({
           name: 'sidebar.session.row.trailing',
@@ -2260,9 +4138,14 @@ window.__ModuleLoader__.load({
         // registry. `ctx.inject` keeps this scope inactive in a composition
         // without that package, while the full page above keeps working.
         ctx.inject(['sidebarRightTabs'], scoped => scoped.effect(() => {
+          // A tab type needs an address it claims: without `patterns` there is
+          // no address for a tab to open at, which is why this seat used to
+          // register successfully and never appear.
           const disposeType = scoped.sidebarRightTabs.register({
             id: TAB_ID,
             kind: TAB_KIND,
+            patterns: ['nxw-workbench://**'],
+            canOpen: address => typeof address === 'string' && address.startsWith('nxw-workbench://'),
             title: () => tt('panel'),
           })
           const disposeSeat = scoped.slots.inject('sidebar.right.pane.tab', () => scoped.slots.register({

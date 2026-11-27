@@ -20,7 +20,9 @@ export const ReactStub = {
   createElement: (type, props, ...children) => ({ type, props, children }),
   Fragment: 'Fragment',
   Component: class { constructor(props) { this.props = props; this.state = {} } setState() {} render() { return null } },
-  useState: value => [value, () => {}],
+  // React calls a function initialiser on the first render; a stub that returned
+  // the function itself would make every lazily-initialised state look empty.
+  useState: value => [typeof value === 'function' ? value() : value, () => {}],
   useEffect: () => {},
   useMemo: factory => factory(),
   useCallback: fn => fn,
@@ -39,6 +41,8 @@ export function emptyState() {
     recentSessions: {},
     notes: {},
     hiddenWorkspaces: {},
+    folders: {},
+    acks: {},
   }
 }
 

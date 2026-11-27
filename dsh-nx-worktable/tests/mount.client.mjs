@@ -126,15 +126,38 @@ function stateWith(patch = {}) {
   }
 }
 
-let served = stateWith({ added: [WS], active: WS, sessionBindings: { 'sess-bound-1': WS }, recentSessions: { [WS]: 'sess-bound-1' } })
+// The workbench starts with the folder its conversation lives in, because the
+// folder is what selects the conversation.
+let served = stateWith({
+  added: [WS],
+  active: WS,
+  folders: { [WS]: '/tmp/project' },
+  sessionBindings: { 'sess-bound-1': WS },
+  recentSessions: { [WS]: 'sess-bound-1' },
+})
 
 const SESSIONS = {
   ids: ['sess-bound-1'],
-  byId: { 'sess-bound-1': { id: 'sess-bound-1', displayTitle: '规划会', updatedAt: now } },
+  byId: { 'sess-bound-1': { id: 'sess-bound-1', displayTitle: '规划会', updatedAt: now, cwd: '/tmp/project' } },
   phase: 'ready',
   projectionsBySession: {},
 }
 const WORKSPACES = { items: [], archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null }
+
+/*
+ * The conversation runtime the control room mirrors. `statuses` is replaced
+ * between checks so the board has to follow a change the way it would when the
+ * Host published one: nothing in the page polls for it.
+ */
+const sessionList = {
+  getSnapshot: () => ({ ...SESSIONS, jobsBySession: {} }),
+  subscribe: () => () => {},
+}
+let statuses = new Map()
+const statusStore = {
+  getSnapshot: () => statuses,
+  subscribe: () => () => {},
+}
 
 const requests = []
 let servedCatalog = {
@@ -255,6 +278,12 @@ await act(async () => {
         }
       }
       if (name === 'workspaces') return { create: async input => ({ workspaceId: 'ws-2', path: input.path }) }
+      // The runtime the control room mirrors. Mutable on purpose: a test flips
+      // a conversation between running and pending and expects the board to
+      // follow, exactly as it would when the Host changed it.
+      if (name === 'sessions') return { list: sessionList }
+      if (name === 'uiSession') return { sessionStatus: statusStore }
+      if (name === 'uiConversation') return { binding: () => undefined }
       if (name === 'layout') return { selectPanel(id) { pageOpened.push(id) } }
       if (name === 'sidebarRight') return { openTab(kind) { dockOpened.push(kind) } }
       if (name === 'sidebarRightTabs') return { register: () => () => {} }
@@ -287,20 +316,31 @@ const disposeDemo = service.register(
 /* Mount the page.                                                     */
 /* ------------------------------------------------------------------ */
 
-const panel = registrations.find(entry => entry.options.name === 'main')
+// Two main-slot pages: the workbench list and making a workbench.
+const mainPanels = registrations.filter(entry => entry.options.name === 'main')
+const panel = mainPanels.find(entry => entry.options.key === 'nx-worktable')
+const authorPanel = mainPanels.find(entry => entry.options.key === 'nx-worktable-author')
 const container = win.document.getElementById('root')
 const root = ReactDomClient.createRoot(container)
+let currentPanel = panel
 const injected = panel.options.inject()
 
 function Page() {
-  return React.createElement(panel.component, {
-    ...injected,
+  return React.createElement(currentPanel.component, {
+    ...currentPanel.options.inject(),
     useSessions: selector => selector(SESSIONS),
     useWorkspaces: selector => selector(WORKSPACES),
   })
 }
 
 await act(async () => { root.render(React.createElement(Page)) })
+
+/** Show one of the two pages, the way selecting it in the layout would. */
+async function showPage(next) {
+  currentPanel = next
+  await act(async () => { root.render(React.createElement(Page)) })
+  await act(async () => { await new Promise(resolve => { setTimeout(resolve, 0) }) })
+}
 
 /* ------------------------------------------------------------------ */
 /* Helpers.                                                            */
@@ -311,6 +351,28 @@ const passes = []
 function expect(name, condition, detail) {
   if (condition) passes.push(name)
   else failures.push(`${name}: ${detail}`)
+}
+
+/* The drawer's three entries are three destinations, not three ways to the same
+ * one — the property that kept breaking. The drawer is a slot this harness does
+ * not mount, so the contract is checked on the nav object it is handed. */
+{
+  const opened = []
+  const nav = injected.nav
+  const realWorkbenches = nav.openWorkbenches
+  const realAuthor = nav.openAuthor
+  nav.openWorkbenches = tab => { opened.push(['list', tab ?? null]) }
+  nav.openAuthor = () => { opened.push(['author']) }
+  nav.openWorkbenches()
+  nav.openAuthor()
+  nav.openWorkbenches('market')
+  nav.openWorkbenches = realWorkbenches
+  nav.openAuthor = realAuthor
+  // The list entry opens the page at its default tab; the market icon opens the
+  // same page *at the market*, which is a different destination for the user.
+  expect('each drawer entry goes somewhere different',
+    JSON.stringify(opened) === JSON.stringify([['list', null], ['author'], ['list', 'market']]),
+    JSON.stringify(opened))
 }
 
 const text = () => win.document.body.textContent ?? ''
@@ -340,15 +402,19 @@ async function press(key, target = win.document.activeElement ?? win.document.bo
 /* 1. The registered panel is hosted, with its inputs.                 */
 /* ------------------------------------------------------------------ */
 
-expect('the business panel renders', text().includes('DEMO:demo.workbench'), text().slice(0, 120))
-const actionsLine = win.document.querySelector('.demo-actions')?.textContent ?? ''
-expect('the panel receives owned sessions', actionsLine.includes('sessions:1'), actionsLine)
-expect('the page passes no session to the panel', actionsLine.includes('session:undefined'), actionsLine)
-expect('the owned conversation is listed', text().includes('规划会'), 'conversation missing')
+/* The management page is a setup surface: it names the workbench, shows its
+ * folder and offers the one way in. The panel itself runs in the split, so it
+ * must NOT be rendered here — that duplication is what produced two sets of
+ * "open" buttons that behaved differently. */
+expect('the setup surface names the workbench', text().includes('演示工作台'), text().slice(0, 200))
+expect('the page does not host the panel', !text().includes('DEMO:demo.workbench'), text().slice(0, 200))
+expect('and offers one way in', buttonByText('打开工作台') !== undefined, text().slice(0, 200))
 
-/* 2. The docked layout action reaches the right Sidebar. */
-await click(buttonByText('在会话旁打开'))
-expect('opening beside the conversation calls the right Sidebar', dockOpened.includes('nx-worktable.workbench'), JSON.stringify(dockOpened))
+/* 2. That one action opens the conversation and puts the workbench beside it.
+ *    There is no conversation frame in this DOM, so the split correctly falls
+ *    back to the docked seat — the behaviour, not an error. */
+await click(buttonByText('打开工作台'))
+expect('opening the workbench opens its conversation', opened.includes('sess-bound-1'), JSON.stringify(opened))
 
 /* 3. Removal: names its target, keeps focus inside, and reports its failure there. */
 await click(buttonByText('从侧栏移除'))
@@ -368,46 +434,46 @@ await press('Escape', win.document.activeElement)
 expect('Escape closes the dialog', dialog() === null, 'still open')
 responder = () => ({ status: 200, body: { ok: true, state: served } })
 
-/* 4. A cancelled folder picker is a notice, not an error. */
-pickResult = 'cancel'
-await click(buttonByText('新建会话'))
-const status = win.document.querySelector('[role="status"]')
-expect('a cancelled picker shows a status', status !== null, 'no status line')
-expect('and not an error', win.document.querySelector('.nxw-error') === null, String(win.document.querySelector('.nxw-error')?.textContent))
-
-/* 5. Starting a conversation claims it once, then opens it. */
-pickResult = 'ok'
-responder = pathname => pathname === '/sessions/bind'
-  ? { status: 200, body: { ok: true, state: { ...served, sessionBindings: { ...served.sessionBindings, 'sess-new-1': WS } } } }
-  : { status: 200, body: { ok: true, state: served } }
-await click(buttonByText('新建会话'))
-const claim = requests.filter(request => request.pathname === '/sessions/bind').at(-1)
-expect('the new conversation is claimed for the workbench',
-  claim !== undefined && JSON.parse(claim.init.body).workbenchId === WS,
-  'no claim request')
-expect('and opened', opened.includes('sess-new-1'), JSON.stringify(opened))
+/* 4-5. Starting and claiming a conversation live in the split now — the page has
+ *      one way in and no second set of buttons. Those checks are in section 10,
+ *      where the split is rendered and its controls can be clicked. */
 
 /* 6. Removing the workbench returns the page to the add list. */
 served = stateWith({ added: [] })
 responder = () => ({ status: 200, body: { ok: true, state: served } })
 await act(async () => { await service.load() })
-expect('no workbench added shows the add list', text().includes('尚未添加工作台'), text().slice(0, 120))
+expect('no workbench added shows the available list', text().includes('可以添加'), text().slice(0, 160))
 
-/* 6b. A throwing panel is isolated, explained, and recoverable. */
+/* 6b. A throwing panel is isolated, explained, and recoverable — checked where
+ *     panels actually run (the docked seat), since the page no longer hosts one. */
 const disposeCrash = service.register(
   { id: 'crash.workbench', title: '崩溃工作台' },
   () => { throw new Error('boom from the panel') },
 )
 served = stateWith({ added: ['crash.workbench'], active: 'crash.workbench' })
 await act(async () => { await service.load() })
-expect('a throwing panel does not blank the page', text().includes('崩溃工作台'), text().slice(0, 120))
-expect('the failure is explained in place', text().includes('没有渲染成功'), text().slice(0, 200))
-expect('the reason is shown', text().includes('boom from the panel'), 'reason missing')
-expect('a retry is offered', buttonByText('重试') !== undefined, 'no retry')
+const crashSeat = registrations.find(entry => entry.options.name === 'sidebar.right.pane.tab')
+const crashContainer = win.document.createElement('div')
+win.document.body.appendChild(crashContainer)
+const crashRoot = ReactDomClient.createRoot(crashContainer)
+await act(async () => {
+  crashRoot.render(React.createElement(crashSeat.component, {
+    ...crashSeat.options.inject('sess-x'),
+    nav: { ...injected.nav, openWorktable() {}, openDock() { return true }, openWorkbench: async () => 'ok', pickDirectory: async () => null },
+  }))
+})
+await flush()
+const crashText = crashContainer.textContent ?? ''
+expect('a throwing panel does not blank its surface', crashText.includes('崩溃工作台'), crashText.slice(0, 160))
+expect('the failure is explained in place', crashText.includes('没有渲染成功'), crashText.slice(0, 200))
+expect('the reason is shown', crashText.includes('boom from the panel'), 'reason missing')
+expect('a retry is offered', buttonByText('重试', crashContainer) !== undefined, 'no retry')
 expect('the crash is recorded as a diagnostic',
   service.diagnostics.some(entry => entry.id === 'crash.workbench' && entry.stage === 'render'),
   JSON.stringify(service.diagnostics))
-expect('the diagnostics banner appears', text().includes('个工作台有问题'), text().slice(0, 160))
+await act(async () => { crashRoot.unmount() })
+crashContainer.remove()
+expect('the diagnostics banner appears on the management page', text().includes('个工作台有问题'), text().slice(0, 160))
 disposeCrash()
 served = stateWith({ added: [], active: null })
 await act(async () => { await service.load() })
@@ -425,8 +491,14 @@ service.clearDiagnostic('not a valid id')
 /* 6d. The market installs, reports the outcome, and asks before running scripts. */
 served = stateWith({ added: [WS], active: WS })
 await act(async () => { await service.load() })
-await click(buttonByText('市场'))
-expect('the market view lists the catalog', text().includes('演示工作台'), text().slice(0, 200))
+/** Switch the workbenches page to a tab, the way a click does. */
+async function showTab(label) {
+  const tab = [...win.document.querySelectorAll('.nxw-tab')].find(element => (element.textContent ?? '').trim() === label)
+  if (tab === undefined) throw new Error('no tab ' + label + ': ' + text().slice(0, 200))
+  await click(tab)
+}
+await showTab('市场')
+expect('the market tab lists the catalog', text().includes('演示工作台'), text().slice(0, 200))
 
 installAnswer = APPLIED
 await click(buttonByText('安装'))
@@ -455,9 +527,9 @@ installAnswer = { ok: true, result: { name: 'demo.workbench', change: { applicat
 await click(buttonByText('安装'))
 expect('restart-required is reported as needing a restart', text().includes('需要重启'), text().slice(-200))
 
-/* 6e. Making a workbench: pick a directory, generate, then install it. */
-await click(buttonByText('做一个工作台'))
-expect('the authoring view shows the guide control', buttonByText('阅读开发规范') !== undefined || text().includes('做一个工作台'), text().slice(0, 160))
+/* 6e. Making a workbench is its own page, reached from the drawer's spark icon. */
+await showPage(authorPanel)
+expect('the make-a-workbench page offers the guide', buttonByText('阅读开发规范') !== undefined, text().slice(0, 200))
 
 await click(buttonByText('阅读开发规范'))
 expect('the guide loads from this bundle', text().includes('Authoring a workbench'), text().slice(0, 300))
@@ -538,14 +610,19 @@ await click(buttonByText('生成包'))
 expect('an occupied directory is explained', text().includes('已经存在文件'), text().slice(0, 400))
 createAnswer = { status: 200, body: input => ({ ok: true, result: { dir: input.targetDir, files: [], name: input.name } }) }
 
-/* 7. Back on the workbench view, the add list re-adds and activates. */
+/* 7. Back on the workbench list, a removed workbench is offered again.
+ *
+ * This is the bug the merge fixed: removing one used to be a one-way door,
+ * because the package stays installed and registered but nothing named it. */
+await showPage(panel)
+await showTab('已添加')
 served = stateWith({ added: [], active: null })
 await act(async () => { await service.load() })
-await click(buttonByText('我的工作台'))
-expect('the add list is shown again', text().includes('尚未添加工作台'), text().slice(0, 160))
+expect('a registered workbench is offered back', text().includes('可以添加'), text().slice(0, 200))
 served = stateWith({ added: [WS], active: WS })
 await click(buttonByText('添加'))
-expect('adding a workbench shows its panel again', text().includes('DEMO:demo.workbench'), text().slice(0, 120))
+expect('adding it puts it back', text().includes('演示工作台'), text().slice(0, 160))
+expect('and still not a second panel host', !text().includes('DEMO:demo.workbench'), text().slice(0, 160))
 
 /* ------------------------------------------------------------------ */
 /* 8. The view switch works in every state the page can be in.         */
@@ -571,73 +648,50 @@ const disposeOwn = service.register(
   () => React.createElement('div', { className: 'own-panel' }, 'OWN-PANEL'),
 )
 
-/* A `none` panel still has to leave a way back: without it the market, the
- * installed list and the authoring guide would be unreachable again. */
+/* A `none` workbench is a whole application, but the management page never
+ * hands it the page: the sections stay, and the panel stays in the split. */
 served = stateWith({ added: ['own.workbench'], active: 'own.workbench' })
 await act(async () => { await service.load() })
-expect('a `none` panel renders alone', text().includes('OWN-PANEL'), text().slice(0, 120))
-expect('with no rail competing for the width', buttonByText('我的工作台') === undefined, text().slice(0, 160))
-const exit = win.document.querySelector('.nxw-exit')
-expect('and one control back to the frame', exit !== null, 'no exit control')
-if (exit !== null) {
-  await act(async () => {
-    exit.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true }))
-  })
-  await flush()
-}
-expect('which brings the rail back', buttonByText('我的工作台') !== undefined, text().slice(0, 160))
-expect('and the panel keeps its body', text().includes('OWN-PANEL'), text().slice(0, 160))
+expect('a `none` workbench does not own the page', !text().includes('OWN-PANEL'), text().slice(0, 160))
+expect('and the tabs are still reachable', text().includes('市场') && text().includes('已安装的包'),
+  text().slice(0, 200))
 served = stateWith({ added: [WS], active: WS })
 await act(async () => { await service.load() })
 
-/** Render the page fresh and report what the market view put on screen. */
-async function marketIn(patch, label) {
+/** Every page state still shows every section, and never a business panel. */
+async function sectionsIn(patch, label) {
   served = stateWith(patch)
   await act(async () => { await service.load() })
-  // Reset the remembered view: each case starts from the workbench view.
-  await click(buttonByText('我的工作台'))
-  const clicked = buttonByText('市场')
-  expect(`${label}: the market entry is reachable`, clicked !== undefined, text().slice(0, 120))
-  if (clicked === undefined) return
-  await click(clicked)
-  expect(`${label}: clicking it renders the market`, text().includes('工作台目录'), text().slice(0, 160))
-  const rail = buttonByText('我的工作台')
-  expect(`${label}: the rail is still there`, rail !== undefined, text().slice(0, 120))
+  expect(`${label}: the market section is present`, text().includes('市场'), text().slice(0, 160))
+  expect(`${label}: the installed section is present`, text().includes('已安装的包'), text().slice(0, 160))
+  expect(`${label}: every tab is present`,
+    text().includes('已添加') && text().includes('市场') && text().includes('已安装的包'), text().slice(0, 160))
+  expect(`${label}: no business panel is hosted`, !text().includes('FRAME-PANEL') && !text().includes('DEMO:'), text().slice(0, 160))
 }
 
-await marketIn({ added: ['frame.workbench'], active: 'frame.workbench' }, 'full-frame workbench active')
-await marketIn({ added: [], active: null }, 'nothing added')
-await marketIn({ added: [WS], active: WS }, 'ordinary workbench active')
+await sectionsIn({ added: ['frame.workbench'], active: 'frame.workbench' }, 'full-frame workbench active')
+await sectionsIn({ added: [], active: null }, 'nothing added')
+await sectionsIn({ added: [WS], active: WS }, 'ordinary workbench active')
 
-// A view is hidden, not unmounted: the panel keeps its own state and its
-// construction cost is paid once.
-const mountsBefore = panelMounts()
-await click(buttonByText('市场'))
-await click(buttonByText('我的工作台'))
-expect('switching views does not remount the panel', panelMounts() === mountsBefore,
-  `${String(mountsBefore)} -> ${String(panelMounts())}`)
-
-// Adding from the market goes back to the workbench view, so the user sees the
-// thing they just added instead of a list.
+// Adding from the market makes it the user's: it appears under "added" and the
+// market row stops offering to add it again.
 served = stateWith({ added: [], active: null })
 await act(async () => { await service.load() })
-await click(buttonByText('市场'))
 servedCatalog = { ...servedCatalog, entries: [{ ...servedCatalog.entries[0], installed: true, installedVersion: '1.0.0', removable: true }] }
 await act(async () => { await service.loadCatalog() })
 served = stateWith({ added: [WS], active: WS })
+await showTab('市场')
 await click(buttonByText('添加到侧栏'))
-expect('adding from the market returns to the workbench view',
-  text().includes('DEMO:demo.workbench'), text().slice(0, 200))
+expect('adding from the market puts it in the added list', text().includes('演示工作台'), text().slice(0, 200))
 
-// An empty catalog must not be a dead end: this build ships no entries, so the
-// market's only useful action is the one that creates a package.
+// An empty catalog must not be a dead end: the page still offers the page that
+// creates a package, one click away.
 servedCatalog = { ...servedCatalog, entries: [] }
 await act(async () => { await service.loadCatalog() })
-await click(buttonByText('市场'))
 expect('an empty catalog says so', text().includes('没有内置任何工作台条目'), text().slice(0, 200))
-expect('and offers to make one', buttonByText('做一个工作台') !== undefined, text().slice(0, 200))
-await click(buttonByText('做一个工作台'))
-expect('which opens the authoring view', text().includes('新建工作台包'), text().slice(0, 200))
+// The empty market offers the one action that can fill it, which is the
+// authoring page — reachable from here and from the drawer's spark icon.
+expect('and offers the page that creates one', buttonByText('做一个工作台') !== undefined, text().slice(0, 240))
 servedCatalog = {
   ...servedCatalog,
   entries: [{
@@ -647,18 +701,265 @@ servedCatalog = {
 }
 await act(async () => { await service.loadCatalog() })
 
-// The empty state must offer a way out: with no plugin registered, the market
-// and the authoring view are the only places a workbench can come from.
+// With no plugin registered, the market and the authoring section are the only
+// places a workbench can come from — and both are on the same page, so neither
+// can hide behind a navigation that vanished.
 disposeFrame()
 disposeOwn()
 await act(async () => { await service.load() })
-await click(buttonByText('我的工作台'))
 served = stateWith({ added: [], active: null })
 await act(async () => { await service.load() })
+// A registered-but-not-added workbench is still listed, so "no workbench
+// registered" is the state that has to name the way in instead.
+expect('no workbench registered still leaves a way in',
+  text().includes('市场') && text().includes('已安装的包'), text().slice(0, 240))
+
+/* ------------------------------------------------------------------ */
+/* 7b. The project folder, the control room, and returning to a        */
+/*     workbench's conversation.                                       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Open a workbench from the sidebar drawer, which is the only place it lives.
+ *
+ * There used to be a rail entry with the same name; the drawer card is now the
+ * single gesture, so this clicks the card a user would click.
+ */
+async function openWorkbench(id) {
+  // The drawer's card calls this, and it is the one gesture that opens a
+  // workbench. The drawer is a separate slot this harness does not mount, so the
+  // same entry point is driven directly rather than through a click that would
+  // only test the harness.
+  await act(async () => { await injected.nav.openWorkbench(id) })
+  await flush()
+}
+
+/* Opening a workbench with no folder asks once, and adopts the answer.
+ *
+ * This is the only folder entry point now: the setting lives where it is used
+ * (the split header shows it, and the first open asks for it) instead of on a
+ * settings card nobody looked at.
+ *
+ * The picker's answer is a mode and earlier sections changed it; reset it here. */
+pickResult = 'ok'
+served = stateWith({ added: [WS], active: WS, sessionBindings: { 'sess-bound-1': WS } })
+responder = pathname => pathname === `/workbenches/${WS}/folder`
+  ? { status: 200, body: { ok: true, state: { ...served, folders: { [WS]: '/tmp/picked' } } } }
+  : { status: 200, body: { ok: true, state: served } }
+await act(async () => { await service.load() })
+await showTab('已添加')
+expect('a workbench without a folder says so', text().includes('未设置目录'), text().slice(0, 300))
+
+await openWorkbench(WS)
+const folderRequest = requests.filter(request => request.pathname === `/workbenches/${WS}/folder`).at(-1)
+expect('opening it asks for a folder and writes the picked path',
+  folderRequest !== undefined && JSON.parse(folderRequest.init.body).folder === '/tmp/picked',
+  String(folderRequest?.init?.body))
+
+/* A set folder is a fact, and the management page repeats it rather than
+ * inventing a different one. */
+const withFolder = { ...served, folders: { [WS]: '/tmp/kept' } }
+responder = () => ({ status: 200, body: { ok: true, state: withFolder } })
+await act(async () => { await service.load() })
+await showTab('已添加')
+expect('a set folder is shown as a path', text().includes('/tmp/kept'), text().slice(0, 300))
+
+/* The control room mirrors the runtime and acknowledges one question by its
+ * opaque identity — never by pointing at the conversation's text. */
+served = stateWith({
+  added: [WS],
+  active: WS,
+  sessionBindings: { 'sess-bound-1': WS },
+  recentSessions: { [WS]: 'sess-bound-1' },
+})
+statuses = new Map([['sess-bound-1', { running: false, pendingInteraction: { key: 'k1', kind: 'approval' } }]])
+service.runtime.refresh()
+await act(async () => { await service.load() })
+responder = pathname => pathname === '/sessions/sess-bound-1/ack'
+  ? { status: 200, body: { ok: true, state: { ...served, acks: { 'sess-bound-1': 'need:["sess-bound-1","approval","k1"]' } } } }
+  : { status: 200, body: { ok: true, state: served } }
+// Status lives on the workbench's row, on the "added" tab.
+await showTab('已添加')
+expect('the workbench row shows a pending question', text().includes('需要你'), text().slice(0, 300))
+const ackButton = buttonByText('确认')
+if (ackButton === undefined) throw new Error('no ack button; text=' + text().slice(0, 200))
+await click(ackButton)
+const ackRequest = requests.filter(request => request.pathname === '/sessions/sess-bound-1/ack').at(-1)
+const ackBody = ackRequest === undefined ? {} : JSON.parse(ackRequest.init.body)
+expect('acknowledging posts an opaque identity and nothing else',
+  ackBody.identity === 'need:["sess-bound-1","approval","k1"]' && Object.keys(ackBody).join(',') === 'identity',
+  JSON.stringify(ackBody))
+// Acknowledged: the row stops offering the button, and the status stays true.
+expect('and the row stops asking once seen', buttonByText('确认') === undefined, text().slice(0, 300))
+statuses = new Map()
+
+/* Opening a workbench returns to the conversation that lives in its folder. */
+served = stateWith({
+  added: [WS],
+  active: WS,
+  // The folder is what selects the conversation: `sess-bound-1` reports
+  // cwd '/tmp/project', so a workbench pointed there opens it.
+  folders: { [WS]: '/tmp/project' },
+  sessionBindings: { 'sess-bound-1': WS },
+  recentSessions: { [WS]: 'sess-bound-1' },
+})
+responder = () => ({ status: 200, body: { ok: true, state: served } })
+await act(async () => { await service.load() })
+await openWorkbench(WS)
+const activate = requests.filter(request => request.pathname === `/workbenches/${WS}/activate`).at(-1)
+expect('opening a workbench activates it', activate !== undefined, 'no activate request')
+expect('and reopens its last conversation', opened.includes('sess-bound-1'), JSON.stringify(opened.slice(-3)))
+
+/* ------------------------------------------------------------------ */
+/* 10. The split workspace: make room beside the conversation, and   */
+/*     give it back.                                                  */
+/*                                                                    */
+/* The Host gives a plugin one surface, so standing a workbench beside */
+/* the conversation means moving the conversation's own frame. The    */
+/* two assertions that matter are "room was made" and "it was given   */
+/* back exactly" — a margin that never restores is a broken app.      */
+/* ------------------------------------------------------------------ */
+
+const split = moduleExports.__test.split
+
+/** A conversation frame shaped like ConversationMainPanel: header + content. */
+function conversationFrame() {
+  const frame = win.document.createElement('div')
+  frame.setAttribute('data-phase', 'active')
+  const header = win.document.createElement('div')
+  header.style.height = '40px'
+  const content = win.document.createElement('div')
+  frame.append(header, content)
+  win.document.body.appendChild(frame)
+  // jsdom performs no layout, so the engine needs a box to measure.
+  frame.getBoundingClientRect = () => ({ left: 100, top: 0, right: 1100, bottom: 800, width: 1000, height: 800, x: 100, y: 0, toJSON: () => ({}) })
+  return { frame, header, content }
+}
+
+const overlayPanel = registrations.find(entry => entry.options.name === 'shell.overlay')
+const overlayContainer = win.document.createElement('div')
+win.document.body.appendChild(overlayContainer)
+const overlayRoot = ReactDomClient.createRoot(overlayContainer)
+const renderOverlay = async () => {
+  await act(async () => {
+    overlayRoot.render(React.createElement(overlayPanel.component, overlayPanel.options.inject()))
+  })
+  await flush()
+}
+
+const { frame, header, content } = conversationFrame()
+await act(async () => { split.open('demo.workbench', 0.6) })
+await renderOverlay()
+
+expect('the split finds the conversation frame', split.active === true, 'not active')
+expect('and makes room by moving the conversation', content.style.marginLeft !== '', content.style.marginLeft || '(empty)')
+expect('the header moves with the content', header.style.marginLeft === content.style.marginLeft,
+  `${header.style.marginLeft} vs ${content.style.marginLeft}`)
+expect('and the conversation width is pinned so it narrows instead of overflowing',
+  frame.style.getPropertyValue('--dsh-chat-user-width') !== '', '(no width variable)')
+expect('the overlay renders the workbench beside it', (overlayContainer.textContent ?? '').includes('演示工作台'),
+  (overlayContainer.textContent ?? '').slice(0, 80))
+
+// Closing is the inverse operation: everything the split touched is restored.
+await act(async () => { split.close() })
+await renderOverlay()
+expect('closing restores the content margin', content.style.marginLeft === '', content.style.marginLeft || '(empty)')
+expect('closing restores the header margin', header.style.marginLeft === '', header.style.marginLeft || '(empty)')
+expect('closing restores the width variable', frame.style.getPropertyValue('--dsh-chat-user-width') === '', '(still set)')
+expect('closing removes the overlay', overlayRoot !== null && (overlayContainer.textContent ?? '') === '',
+  (overlayContainer.textContent ?? '').slice(0, 80))
+
+// A different conversation frame (the user switched sessions) re-anchors instead
+// of leaving the new frame un-squeezed.
+frame.remove()
+const second = conversationFrame()
+await act(async () => {
+  split.anchor()
+  split.active = true
+  split.apply()
+})
+expect('a replaced conversation frame can be anchored again', second.content.style.marginLeft !== '',
+  second.content.style.marginLeft || '(empty)')
+await act(async () => { split.close() })
+second.frame.remove()
+
+/* Starting a conversation from the split: it is created in the workbench's
+ * folder, claimed once, and opened — the same path the page's one button takes. */
+served = stateWith({ added: [WS], active: WS, folders: { [WS]: '/tmp/no-sessions-yet' } })
+responder = pathname => pathname === '/sessions/bind'
+  ? { status: 200, body: { ok: true, state: { ...served, sessionBindings: { ...served.sessionBindings, 'sess-new-1': WS } } } }
+  : { status: 200, body: { ok: true, state: served } }
+pickResult = 'ok'
+await act(async () => { await service.load() })
+// The split needs a conversation frame to stand beside; section 10 removed the
+// previous one, so this check supplies its own.
+const third = conversationFrame()
+await act(async () => { split.open('demo.workbench', 0.6) })
+await renderOverlay()
+const newButton = buttonByText('新建会话', overlayContainer)
+if (newButton === undefined) throw new Error('no new-conversation control in the split: ' + (overlayContainer.textContent ?? '').slice(0, 160))
+await click(newButton)
+const claim = requests.filter(request => request.pathname === '/sessions/bind').at(-1)
+expect('the split creates the conversation and claims it once',
+  claim !== undefined && JSON.parse(claim.init.body).workbenchId === WS,
+  claim === undefined ? 'no claim request' : claim.init.body)
+expect('and opens it', opened.includes('sess-new-1'), JSON.stringify(opened.slice(-2)))
+await act(async () => { split.close() })
+third.frame.remove()
+await act(async () => { overlayRoot.unmount() })
+
+/* The folder -> conversations derivation: a workbench is its directory. */
+const inFolder = moduleExports.__test.sessionsInFolder('/tmp/project')
+expect('conversations are found by the folder they were created in',
+  inFolder.some(row => row.id === 'sess-bound-1'), JSON.stringify(inFolder.map(row => row.id)))
+expect('a folder with nothing in it finds nothing',
+  moduleExports.__test.sessionsInFolder('/tmp/elsewhere').length === 0, 'unexpected rows')
+expect('paths compare across separators and trailing slashes',
+  moduleExports.__test.samePath('C:\\Work\\App\\', 'c:/work/app') === true, 'not equal')
+expect('but different directories stay different',
+  moduleExports.__test.samePath('/tmp/a', '/tmp/b') === false, 'wrongly equal')
+
+/* A folder with no conversation is not a dead end: opening it creates one. */
+served = stateWith({ added: [WS], active: WS, folders: { [WS]: '/tmp/empty-folder' } })
+responder = () => ({ status: 200, body: { ok: true, state: served } })
+await act(async () => { await service.load() })
+const beforeCreate = requests.filter(request => request.pathname === '/sessions/bind').length
+await openWorkbench(WS)
+const afterCreate = requests.filter(request => request.pathname === '/sessions/bind')
+expect('an empty folder opens a new conversation in it', afterCreate.length > beforeCreate,
+  JSON.stringify(afterCreate.map(request => request.init.body)))
 
 /* ------------------------------------------------------------------ */
 /* Dispose everything the plugin registered.                           */
 /* ------------------------------------------------------------------ */
+
+/* The panel's own contract, rendered through its real host: the docked seat. */
+const dockSeat = registrations.find(entry => entry.options.name === 'sidebar.right.pane.tab')
+const dockContainer = win.document.createElement('div')
+win.document.body.appendChild(dockContainer)
+const dockRoot = ReactDomClient.createRoot(dockContainer)
+served = stateWith({
+  added: [WS],
+  active: WS,
+  sessionBindings: { 'sess-bound-1': WS },
+  folders: { [WS]: '/tmp/project' },
+})
+responder = () => ({ status: 200, body: { ok: true, state: served } })
+await act(async () => { await service.load() })
+await act(async () => {
+  dockRoot.render(React.createElement(dockSeat.component, {
+    ...dockSeat.options.inject('sess-bound-1'),
+    nav: { ...injected.nav, openWorktable() {}, openDock() { return true }, openWorkbench: async () => 'ok', pickDirectory: async () => null },
+  }))
+})
+await flush()
+const dockText = dockContainer.textContent ?? ''
+expect('the docked seat hosts the panel with its session', dockText.includes('DEMO:demo.workbench'), dockText.slice(0, 160))
+const dockActions = dockContainer.querySelector('.demo-actions')?.textContent ?? ''
+expect('the docked panel receives that session', dockActions.includes('session:sess-bound-1'), dockActions)
+expect('and the conversations it owns', dockActions.includes('sessions:1'), dockActions)
+await act(async () => { dockRoot.unmount() })
+dockContainer.remove()
 
 /* ------------------------------------------------------------------ */
 /* 9. One stylesheet for the whole plugin, owned by the document.      */
