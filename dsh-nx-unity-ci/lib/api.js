@@ -287,7 +287,7 @@ export function createApi(deps) {
       }
       if (parts.length === 3 && parts[2] === 'logs' && method === 'GET') {
         const build = findBuild(id)
-        const url = new URL(req.url ?? '/', 'http://unity-ci.invalid')
+        const url = new URL(req.url ?? '/', 'http://dsh-nx-unity-ci.invalid')
         const after = Number(url.searchParams.get('after') ?? '0')
         const logs = (build.logs ?? []).filter(line => line.seq > (Number.isFinite(after) ? after : 0))
         sendJson(res, 200, {
@@ -357,7 +357,7 @@ export function createApi(deps) {
       }
       if (parts[2] === 'qr.svg' && method === 'GET') {
         const build = artifactBuild(artifactId)
-        const requestUrl = new URL(req.url ?? '/', 'http://unity-ci.invalid')
+        const requestUrl = new URL(req.url ?? '/', 'http://dsh-nx-unity-ci.invalid')
         let installUrl = `${origin()}/#unity-ci/build/${build.id}`
         const base = requestUrl.searchParams.get('base')
         if (base !== null) {
@@ -589,7 +589,7 @@ export function createApi(deps) {
 
   return {
     /**
-     * Handle one request below `/_unity-ci/api`.
+     * Handle one request below `/_nx-unity-ci/api`.
      * @param {import('node:http').IncomingMessage} req - request.
      * @param {import('node:http').ServerResponse} res - response.
      * @param {string} action - pathname after the API prefix.
@@ -600,7 +600,7 @@ export function createApi(deps) {
       } catch (error) {
         const status = error instanceof ApiError ? error.status : typeof error?.status === 'number' ? error.status : 500
         const code = error instanceof ApiError ? error.code : status === 500 ? 'internal-error' : 'request-failed'
-        if (status === 500) logger?.warn?.(`unity-ci: API ${req.method ?? 'GET'} ${req.url ?? ''} failed: ${error instanceof Error ? error.stack : String(error)}`)
+        if (status === 500) logger?.warn?.(`dsh-nx-unity-ci: API ${req.method ?? 'GET'} ${req.url ?? ''} failed: ${error instanceof Error ? error.stack : String(error)}`)
         sendJson(res, status, { error: code, message: error instanceof Error ? error.message : String(error) })
       }
     },

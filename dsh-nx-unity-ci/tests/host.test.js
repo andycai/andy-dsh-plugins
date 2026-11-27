@@ -116,11 +116,11 @@ async function boot(options = {}) {
 test('apply registers exactly one API prefix and one upgrade route', async () => {
   const host = await boot()
   try {
-    const api = host.stub.routes.filter(route => route.path === '/_unity-ci')
+    const api = host.stub.routes.filter(route => route.path === '/_nx-unity-ci')
     assert.equal(api.length, 1)
     assert.equal(api[0].kind, 'prefix')
     assert.equal(host.stub.upgrades.length, 1)
-    assert.equal(host.stub.upgrades[0].path, '/_unity-ci/ws')
+    assert.equal(host.stub.upgrades[0].path, '/_nx-unity-ci/ws')
   } finally {
     await host.close()
   }
@@ -129,7 +129,7 @@ test('apply registers exactly one API prefix and one upgrade route', async () =>
 test('the snapshot answers over the registered route', async () => {
   const host = await boot()
   try {
-    const response = await fetch(`${host.origin}/_unity-ci/api/state`)
+    const response = await fetch(`${host.origin}/_nx-unity-ci/api/state`)
     assert.equal(response.status, 200)
     const body = await response.json()
     assert.equal(body.projects.length, 2)
@@ -153,10 +153,10 @@ test('both routes declare WebServer\'s required admission policy', async () => {
 test('a request the server does not admit never reaches the API', async () => {
   const host = await boot({ deny: true })
   try {
-    const response = await fetch(`${host.origin}/_unity-ci/api/state`)
+    const response = await fetch(`${host.origin}/_nx-unity-ci/api/state`)
     assert.equal(response.status, 401)
     assert.equal(await response.text(), 'unauthorized')
-    const other = await fetch(`${host.origin}/_unity-ci/anything`)
+    const other = await fetch(`${host.origin}/_nx-unity-ci/anything`)
     assert.equal(other.status, 401)
   } finally {
     await host.close()
@@ -166,7 +166,7 @@ test('a request the server does not admit never reaches the API', async () => {
 test('an unadmitted upgrade is closed before the log stream sees it', async () => {
   const host = await boot({ deny: true })
   try {
-    const socket = new WebSocket(`${host.origin.replace('http', 'ws')}/_unity-ci/ws`)
+    const socket = new WebSocket(`${host.origin.replace('http', 'ws')}/_nx-unity-ci/ws`)
     const outcome = await new Promise(resolve => {
       socket.addEventListener('open', () => resolve('open'), { once: true })
       socket.addEventListener('error', () => resolve('error'), { once: true })
@@ -182,10 +182,10 @@ test('an unadmitted upgrade is closed before the log stream sees it', async () =
 test('an unknown path under the prefix answers 404 instead of the SPA', async () => {
   const host = await boot()
   try {
-    const response = await fetch(`${host.origin}/_unity-ci/other`)
+    const response = await fetch(`${host.origin}/_nx-unity-ci/other`)
     assert.equal(response.status, 404)
     assert.deepEqual(await response.json(), { error: 'not-found' })
-    const outside = await fetch(`${host.origin}/_unity-cix`)
+    const outside = await fetch(`${host.origin}/_nx-unity-cix`)
     assert.equal(outside.status, 404)
   } finally {
     await host.close()
@@ -195,7 +195,7 @@ test('an unknown path under the prefix answers 404 instead of the SPA', async ()
 test('the live stream replays a finished build and reports it done', async () => {
   const host = await boot()
   try {
-    const state = await (await fetch(`${host.origin}/_unity-ci/api/state`)).json()
+    const state = await (await fetch(`${host.origin}/_nx-unity-ci/api/state`)).json()
     const finished = state.builds.find(build => build.status === 'success')
     const { frames, socket } = await openStream(host)
     socket.send(JSON.stringify({ op: 'subscribe', buildId: finished.id, after: 0 }))
@@ -214,7 +214,7 @@ test('the live stream replays a finished build and reports it done', async () =>
 test('the live stream pushes increments and then completion for a new build', async () => {
   const host = await boot()
   try {
-    const created = await fetch(`${host.origin}/_unity-ci/api/builds`, {
+    const created = await fetch(`${host.origin}/_nx-unity-ci/api/builds`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ profileId: 'prf_android_daily' }),
@@ -240,7 +240,7 @@ test('the live stream pushes increments and then completion for a new build', as
 
 /** Open one socket and collect every JSON frame it receives. */
 async function openStream(host) {
-  const socket = new WebSocket(`${host.origin.replace('http', 'ws')}/_unity-ci/ws`)
+  const socket = new WebSocket(`${host.origin.replace('http', 'ws')}/_nx-unity-ci/ws`)
   const frames = []
   socket.addEventListener('error', () => {})
   await new Promise(resolve => {
@@ -283,7 +283,7 @@ test('teardown closes the routes and stops the queue', async () => {
 test('seedDemo false starts an empty deployment the page can still read', async () => {
   const host = await boot({ config: { seedDemo: false } })
   try {
-    const response = await fetch(`${host.origin}/_unity-ci/api/state`)
+    const response = await fetch(`${host.origin}/_nx-unity-ci/api/state`)
     assert.equal(response.status, 200)
     const body = await response.json()
     assert.deepEqual(body.projects, [])

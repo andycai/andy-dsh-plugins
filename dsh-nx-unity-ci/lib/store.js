@@ -3,7 +3,10 @@
  *
  * The state is small enough (a few thousand log lines) that a JSON file with
  * atomic replace is the right amount of machinery. It lives under
- * `$DSH_HOME/data/unity-ci/state.json` unless the bundle row sets `dataDir`.
+ * `$DSH_HOME/data/dsh-nx-unity-ci/state.json` unless the bundle row sets
+ * `dataDir`. A profile that already used the pre-rename build center keeps its
+ * history: the old document is adopted once, when this package has none of its
+ * own.
  */
 
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
@@ -25,8 +28,43 @@ function homeDirectory() {
 export function stateFileFor(dataDir) {
   const base = typeof dataDir === 'string' && dataDir.trim() !== ''
     ? dataDir.trim()
-    : path.join(homeDirectory(), 'data', 'unity-ci')
+    : path.join(homeDirectory(), 'data', 'dsh-nx-unity-ci')
   return path.join(base, 'state.json')
+}
+
+/**
+ * The document the pre-rename build center wrote.
+ *
+ * It is only read, and only when this package has no document of its own, so a
+ * user who ported an existing deployment does not lose its build history. An
+ * explicit `dataDir` opts out: that row named its own storage.
+ *
+ * @param {string | undefined} dataDir - the row's override, if any.
+ * @returns {string | null} the legacy file, or null when it cannot apply.
+ */
+export function legacyStateFileFor(dataDir) {
+  if (typeof dataDir === 'string' && dataDir.trim() !== '') return null
+  return path.join(homeDirectory(), 'data', 'unity-ci', 'state.json')
+}
+
+/**
+ * Read the legacy document, if it is one this build understands.
+ *
+ * A file that is absent, unparseable or written by another schema answers
+ * `undefined` rather than throwing: the caller is deciding what to seed, and a
+ * port that crashed on an old file would be worse than one that starts clean.
+ *
+ * @param {string} file - absolute path to the pre-rename state file.
+ * @returns {Promise<object | undefined>} the state, or undefined when unusable.
+ */
+async function readLegacy(file) {
+  try {
+    const state = JSON.parse(await readFile(file, 'utf8'))
+    if (typeof state !== 'object' || state === null) return undefined
+    return state.version === STATE_VERSION ? state : undefined
+  } catch {
+    return undefined
+  }
 }
 
 /** An empty deployment without demo history. */
@@ -143,9 +181,16 @@ export class Store {
         try {
           await rename(file, `${file}.corrupt-${String(now)}`)
         } catch {}
-        onError?.(new Error(`unity-ci: could not read ${file}: ${error instanceof Error ? error.message : String(error)}; starting from a fresh state`))
+        onError?.(new Error(`dsh-nx-unity-ci: could not read ${file}: ${error instanceof Error ? error.message : String(error)}; starting from a fresh state`))
       }
-      state = seedDemo ? createSeedState(now) : emptyState(now)
+      // A fresh install of the ported package adopts the document the earlier
+      // build center left behind, once; after that this package owns its own.
+      // A corrupt document of our own never resurrects it — that would hide
+      // the failure the quarantine above just recorded.
+      const legacy = error?.code === 'ENOENT' ? legacyStateFileFor(dataDir) : null
+      const adopted = legacy === null ? undefined : await readLegacy(legacy)
+      if (adopted !== undefined) state = adopted
+      else state = seedDemo ? createSeedState(now) : emptyState(now)
     }
     await mkdir(path.dirname(file), { recursive: true })
     return new Store(file, reconcile(state, now), { onError })

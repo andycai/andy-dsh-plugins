@@ -2,6 +2,5 @@
   "meta": {
     "title": "Build center",
     "description": "A lightweight Unity CI: one-click builds, live logs with error jumping, QR package delivery, scheduled builds, machines and Library cache."
-  },
-  "panel": "Build center"
+  }
 }

@@ -159,7 +159,7 @@ export class Notifier {
     } catch (error) {
       record.delivered = 'failed'
       record.reason = error instanceof Error ? error.message : String(error)
-      this.logger?.warn?.(`unity-ci: notification ${record.id} failed: ${record.reason}`)
+      this.logger?.warn?.(`dsh-nx-unity-ci: notification ${record.id} failed: ${record.reason}`)
     }
     this.store.saveSoon()
     this.onChanged()

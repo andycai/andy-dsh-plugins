@@ -63,7 +63,7 @@ export class Scheduler {
         this.fire(rule, now)
       }
     } catch (error) {
-      this.logger?.warn?.(`unity-ci: scheduler failed: ${error instanceof Error ? error.stack : String(error)}`)
+      this.logger?.warn?.(`dsh-nx-unity-ci: scheduler failed: ${error instanceof Error ? error.stack : String(error)}`)
     } finally {
       this.ticking = false
     }

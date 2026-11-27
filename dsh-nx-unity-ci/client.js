@@ -1,30 +1,33 @@
 /**
- * Browser half of the build center: the sidebar entry and the five pages —
- * builds, projects & profiles, schedules, machines, and the settings dialog.
+ * Browser half of the build center workbench: the five pages — builds,
+ * projects & profiles, schedules, machines — and the settings dialog.
  *
- * It talks to the Host half over `/_unity-ci/api` and streams live build logs
- * over `/_unity-ci/ws`. Both are fenced by DSH's own browser authentication.
- * The page ships its own markup and styles, uses only `--dsw-alias-*` theme
- * tokens, and imports no Harness Client package.
+ * It registers one workbench with the Worktable frame (`frame: 'none'`, because
+ * the page owns its whole surface) and talks to the Host half over
+ * `/_nx-unity-ci/api`, streaming live build logs over `/_nx-unity-ci/ws`.
+ * Both are fenced by DSH's own browser authentication. The page ships its own
+ * markup and styles, uses only `--dsw-alias-*` theme tokens, and imports no
+ * Harness Client package.
  */
 
 window.__ModuleLoader__.load({
-  id: '@local/dsh-unity-ci',
+  id: 'dsh-nx-unity-ci',
   factory(require) {
     const React = require('react')
     const h = React.createElement
     const { useCallback, useEffect, useMemo, useRef, useState } = React
 
-    const NS = 'unityCi'
-    const PANEL_ID = 'unity-ci'
-    const API = '_unity-ci/api'
+    const NS = 'dsh-nx-unity-ci'
+    const API = '_nx-unity-ci/api'
 
     /* ------------------------------------------------------------------ */
     /* Copy                                                                */
     /* ------------------------------------------------------------------ */
 
     const zh = {
-      panel: '构建中心',
+      title: '构建中心',
+      panelTitle: '构建中心',
+      description: 'Unity 团队的轻量 CI：一键出包、实时日志与错误定位、扫码取包、定时构建与构建机管理。',
       appTitle: '构建中心',
       appSubtitle: '点一次，拿到一个能装到手机上的包。',
       tabBuilds: '构建',
@@ -318,7 +321,9 @@ window.__ModuleLoader__.load({
     }
 
     const en = {
-      panel: 'Build center',
+      title: 'Build center',
+      panelTitle: 'Build center',
+      description: 'A lightweight Unity CI: one-click builds, live logs with error jumping, QR package delivery, scheduled builds and machines.',
       appTitle: 'Build center',
       appSubtitle: 'One click, one installable package.',
       tabBuilds: 'Builds',
@@ -992,7 +997,7 @@ window.__ModuleLoader__.load({
     }
 
     function wsUrl() {
-      const url = new URL('_unity-ci/ws', document.baseURI)
+      const url = new URL('_nx-unity-ci/ws', document.baseURI)
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
       return url.href
     }
@@ -2128,12 +2133,12 @@ window.__ModuleLoader__.load({
       if (artifact.pruned) {
         return h(Card, { title: t('artifactTitle') }, h('p', { className: 'uci-help' }, t('artifactPruned')))
       }
-      const downloadUrl = new URL(artifact.downloadPath ?? `_unity-ci/api/artifacts/${artifact.id}/download`, document.baseURI).href
+      const downloadUrl = new URL(artifact.downloadPath ?? `_nx-unity-ci/api/artifacts/${artifact.id}/download`, document.baseURI).href
       // Derive the page address from the document base rather than
       // location.href, which some embedded shells leave incomplete.
       const pageUrl = document.baseURI.replace(/[?#].*$/, '')
       const installUrl = `${pageUrl}#unity-ci/build/${build.id}`
-      const qrUrl = new URL(artifact.qrPath ?? `_unity-ci/api/artifacts/${artifact.id}/qr.svg`, document.baseURI)
+      const qrUrl = new URL(artifact.qrPath ?? `_nx-unity-ci/api/artifacts/${artifact.id}/qr.svg`, document.baseURI)
       // The QR must point at the address this browser used (usually the LAN
       // address), not at the Host's loopback origin.
       qrUrl.searchParams.set('base', pageUrl)
@@ -2248,7 +2253,7 @@ window.__ModuleLoader__.load({
               build.status === 'success' && build.artifact && !build.artifact.pruned
                 ? h('a', {
                   className: 'uci-btn uci-btn-primary',
-                  href: new URL(build.artifact.downloadPath ?? `_unity-ci/api/artifacts/${build.artifact.id}/download`, document.baseURI).href,
+                  href: new URL(build.artifact.downloadPath ?? `_nx-unity-ci/api/artifacts/${build.artifact.id}/download`, document.baseURI).href,
                   download: build.artifact.name,
                 }, h(IconDownload, { size: 15 }), t('download'))
                 : null,
@@ -3238,7 +3243,7 @@ window.__ModuleLoader__.load({
 
       componentDidCatch(error, info) {
         // The console keeps the component stack for a bug report.
-        console.error('[unity-ci] page failed to render', error, info?.componentStack)
+        console.error('[dsh-nx-unity-ci] page failed to render', error, info?.componentStack)
       }
 
       render() {
@@ -3414,47 +3419,24 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale', 'layout'],
+      inject: ['workbenches', 'locale'],
       apply(ctx) {
-        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'unity-ci: dictionaries')
+        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-nx-unity-ci: dictionaries')
         const t = ctx.locale.bind(NS)
-        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-          name: 'sidebar.panellist',
-          id: PANEL_ID,
-          order: 6,
-          label: () => t('panel'),
-          locale: NS,
-        }, CiIcon))
-        ctx.slots.inject('main', () => ctx.slots.register({
-          name: 'main',
-          key: PANEL_ID,
-          locale: NS,
-        }, CiApp))
+        // Close over the binding so the panel follows a language change without
+        // re-registering the workbench.
+        const Bound = props => CiApp(Object.assign({}, props, { t }))
 
-        // A notification links to `#unity-ci/build/<id>`; opening that URL
-        // should land on the build center rather than the Conversation. The
-        // panel is registered asynchronously, so retry briefly.
-        ctx.effect(() => {
-          let cancelled = false
-          let timer = null
-          const open = (attempt = 0) => {
-            if (cancelled) return
-            if (!/^#unity-ci(\/|$)/.test(window.location.hash)) return
-            try {
-              ctx.layout?.selectPanel?.(PANEL_ID)
-            } catch {
-              if (attempt < 24) timer = setTimeout(() => open(attempt + 1), 150)
-            }
-          }
-          const onHash = () => open()
-          window.addEventListener('hashchange', onHash)
-          timer = setTimeout(() => open(), 200)
-          return () => {
-            cancelled = true
-            if (timer !== null) clearTimeout(timer)
-            window.removeEventListener('hashchange', onHash)
-          }
-        }, 'unity-ci: deep links')
+        ctx.effect(() => ctx.workbenches.register({
+          id: NS,
+          title: t('title'),
+          panelTitle: t('panelTitle'),
+          description: t('description'),
+          icon: CiIcon,
+          // The build center draws its own header, tabs and settings dialog, so
+          // the frame keeps nothing but its floating navigation control.
+          frame: 'none',
+        }, Bound), 'dsh-nx-unity-ci: workbench')
       },
     }
   },

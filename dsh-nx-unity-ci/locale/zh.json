@@ -2,6 +2,5 @@
   "meta": {
     "title": "构建中心",
     "description": "Unity 团队的轻量 CI：一键出包、实时日志与错误定位、扫码取包、定时构建、构建机与 Library 缓存管理。"
-  },
-  "panel": "构建中心"
+  }
 }

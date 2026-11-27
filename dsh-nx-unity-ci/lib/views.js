@@ -154,8 +154,8 @@ export function buildDetail(store, build, origin) {
   const artifact = build.artifact && !build.artifact.pruned
     ? {
         ...build.artifact,
-        downloadPath: `_unity-ci/api/artifacts/${build.artifact.id}/download`,
-        qrPath: `_unity-ci/api/artifacts/${build.artifact.id}/qr.svg`,
+        downloadPath: `_nx-unity-ci/api/artifacts/${build.artifact.id}/download`,
+        qrPath: `_nx-unity-ci/api/artifacts/${build.artifact.id}/qr.svg`,
         installUrl: `${origin}/#unity-ci/build/${build.id}`,
       }
     : build.artifact

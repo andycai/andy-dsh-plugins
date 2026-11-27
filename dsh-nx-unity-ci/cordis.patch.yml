@@ -1,0 +1,20 @@
+# Host half of the build center workbench. The row owns the durable build
+# state, the queue and simulated runner, the cron scheduler, the artifact
+# store, the notification delivery and the WebSocket log stream, served under
+# /_nx-unity-ci. The same package's client module registers the workbench with
+# the Worktable frame; nothing here draws UI.
+#
+# Optional row config:
+#   dataDir          where state.json lives (default <DSH_HOME>/data/dsh-nx-unity-ci)
+#   seedDemo         seed a realistic team, profiles and build history (default true)
+#   demoPace         'fast' shortens demo builds, 'normal' uses multi-minute timings
+#   deliverWebhooks  permission for actual webhook POSTs (the in-app switch must
+#                    also be on, so installing this never sends traffic by itself)
+- insert:
+    - id: dsh-nx-unity-ci
+      name: dsh-nx-unity-ci
+      config:
+        dataDir: ''
+        seedDemo: true
+        demoPace: 'fast'
+        deliverWebhooks: true

@@ -1,24 +1,26 @@
 {
-  "name": "@local/dsh-unity-ci",
-  "version": "1.0.1",
+  "name": "dsh-nx-unity-ci",
+  "version": "1.0.0",
   "private": true,
-  "description": "A lightweight Unity build center for DSH: one-click builds, live logs, QR package delivery, schedules and build machines.",
+  "description": "Build center — a Unity CI workbench: one-click builds, live logs with error jumping, QR package delivery, scheduled builds and build machines.",
   "type": "module",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
   },
   "files": [
     "index.js",
     "client.js",
-    "cordis.patch.yml",
     "lib/*.js",
     "vendor/*.js",
     "vendor/*.txt",
+    "cordis.patch.yml",
     "locale/*.json",
-    "icon.svg"
+    "icon.svg",
+    "README.md"
   ],
   "dsh": {
     "bundle": {
@@ -28,16 +30,16 @@
       "platform": "web",
       "immediately": true,
       "inject": [
-        "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-slots",
-        "@deepseek-ai/dsh-client-ui-sidebar",
-        "@deepseek-ai/dsh-client-ui-layout"
+        "@deepseek-ai/dsh-client-locale"
       ]
     }
   },
+  "engines": { "dsh": "^0.2.2-rc.5" },
   "scripts": {
     "test": "node --test --test-timeout=30000 \"tests/*.test.js\"",
     "verify:render": "node tests/render.client.mjs",
     "verify:mount": "node tests/mount.client.mjs"
-  }
+  },
+  "license": "MIT"
 }

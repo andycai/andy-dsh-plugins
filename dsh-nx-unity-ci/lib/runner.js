@@ -255,7 +255,7 @@ export class BuildRunner {
         this.advance(build, runtime, now)
       }
     } catch (error) {
-      this.logger?.warn?.(`unity-ci: runner tick failed: ${error instanceof Error ? error.stack : String(error)}`)
+      this.logger?.warn?.(`dsh-nx-unity-ci: runner tick failed: ${error instanceof Error ? error.stack : String(error)}`)
     } finally {
       this.ticking = false
     }
@@ -431,7 +431,7 @@ export class BuildRunner {
     try {
       this.notifier?.notifyFinished(build)
     } catch (error) {
-      this.logger?.warn?.(`unity-ci: notification failed: ${error instanceof Error ? error.message : String(error)}`)
+      this.logger?.warn?.(`dsh-nx-unity-ci: notification failed: ${error instanceof Error ? error.message : String(error)}`)
     }
     this.hub.broadcast({ type: 'invalidate', scope: 'notifications' })
   }

@@ -150,7 +150,7 @@ globalThis.fetch = async (url, options) => {
 
 // --- load the bundle exactly as the module loader does ----------------------
 const dir = path.dirname(new URL(import.meta.url).pathname)
-const MARKER = "    return {\n      inject: ['slots', 'locale', 'layout'],"
+const MARKER = "    return {\n      inject: ['workbenches', 'locale'],"
 const raw = readFileSync(path.join(dir, '..', 'client.js'), 'utf8')
 if (!raw.includes(MARKER)) {
   console.error('mount.client: the bundle no longer exposes the expected factory tail')
@@ -169,12 +169,10 @@ new Function('window', 'document', 'WebSocket', 'fetch', source)(moduleWindow, w
 const api = factory.create(name => (name === 'react' ? React : react.from(name)))
 api.apply({
   effect: run => run(),
-  slots: {
-    inject: (key, register) => register(),
-    register: (options, component) => { registered.push({ options, component }); return () => {} },
+  workbenches: {
+    register: (descriptor, component) => { registered.push({ options: descriptor, component }); return () => {} },
   },
   locale: { register: (ns, dicts) => { Object.assign(dictionaries, dicts.zh); return () => {} }, bind: () => key => dictionaries[key] ?? key },
-  layout: { selectPanel() {} },
 })
 const t = key => dictionaries[key] ?? key
 const { BuildDetailPage, BuildsPage, CiApp, PageBoundary, ProjectsPage } = globalThis.__uciComponents

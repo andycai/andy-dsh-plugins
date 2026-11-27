@@ -56,7 +56,7 @@ if (runtime === undefined) {
 }
 const { React, render } = runtime
 const dir = path.dirname(new URL(import.meta.url).pathname)
-const MARKER = "    return {\n      inject: ['slots', 'locale', 'layout'],"
+const MARKER = "    return {\n      inject: ['workbenches', 'locale'],"
 const raw = readFileSync(path.join(dir, '..', 'client.js'), 'utf8')
 if (!raw.includes(MARKER)) {
   console.error('render.client: the bundle no longer exposes the expected factory tail')
@@ -106,7 +106,7 @@ const build = (id, status, extra = {}) => ({
     ? {
         id: 'art_1', name: 'game-client_Android_test_128_a1b2c3d.apk', sizeBytes: 98_770_015,
         previousSizeBytes: 94_000_000, deltaBytes: 4_770_015, platform: 'Android', createdAt: now - 300_000,
-        downloadPath: '_unity-ci/api/artifacts/art_1/download', qrPath: '_unity-ci/api/artifacts/art_1/qr.svg',
+        downloadPath: '_nx-unity-ci/api/artifacts/art_1/download', qrPath: '_nx-unity-ci/api/artifacts/art_1/qr.svg',
         installUrl: `http://127.0.0.1:3080/#unity-ci/build/${id}`,
       }
     : null,
@@ -198,20 +198,18 @@ const api = factory.create(name => (name === 'react' ? React : require(name)))
 const t = key => dictionaries[key] ?? key
 api.apply({
   effect: run => run(),
-  slots: {
-    inject: (key, register) => register(),
-    register: (options, component) => { registered.push({ options, component }); return () => {} },
+  workbenches: {
+    register: (descriptor, component) => { registered.push({ options: descriptor, component }); return () => {} },
   },
   locale: {
     register: (ns, dicts) => { Object.assign(dictionaries, dicts.zh); return () => {} },
     bind: () => key => dictionaries[key] ?? key,
   },
-  layout: { selectPanel() {} },
 })
 
-const page = registered.find(entry => entry.options.name === 'main')
+const page = registered[0]
 if (page === undefined) {
-  console.error('render.client: no main panel registered')
+  console.error('render.client: no workbench registered')
   process.exit(1)
 }
 
