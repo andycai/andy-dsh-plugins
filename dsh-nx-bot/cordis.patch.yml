@@ -1,0 +1,10 @@
+# One Host row. The workbench owns its store, its bot sessions and its routes;
+# both settings are optional.
+- insert:
+    - id: dsh-nx-bot
+      name: dsh-nx-bot
+      config:
+        # Shared workspace for bots without a folder of their own.
+        workdir: ''
+        # Tasks worked at the same time (default 4).
+        maxTasks: 4
