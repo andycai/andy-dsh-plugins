@@ -1,0 +1,32 @@
+{
+  "tags": [
+    {
+      "id": "bought",
+      "name": "bought"
+    },
+    {
+      "id": "bond",
+      "name": "bond"
+    },
+    {
+      "id": "cpo",
+      "name": "cpo"
+    },
+    {
+      "id": "index",
+      "name": "index"
+    },
+    {
+      "id": "infrastructure",
+      "name": "infrastructure"
+    },
+    {
+      "id": "manufacture",
+      "name": "manufacture"
+    },
+    {
+      "id": "mixed",
+      "name": "mixed"
+    }
+  ]
+}
