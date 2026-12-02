@@ -1,0 +1,9 @@
+# One Host row. The workbench owns the migrated SQLite database and its API.
+#
+# Optional config:
+#   databasePath: /absolute/path/to/fund.db   (default: ~/.dsh/data/dsh-nx-funds/fund.db)
+#   tagPath:      /absolute/path/to/tag.json  (default: ~/.dsh/data/dsh-nx-funds/tag.json)
+# Leave them unset to let the package seed its bundled database on first start.
+- insert:
+    - id: dsh-nx-funds
+      name: dsh-nx-funds
