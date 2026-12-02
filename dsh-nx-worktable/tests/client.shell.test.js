@@ -1,9 +1,9 @@
 /**
- * The drawer's layout contract with the Host's shell.
+ * The full-screen surface's contract with the Host's shell.
  *
- * These are not style tests. Each one pins a rule that already shipped broken,
- * and each failure mode is silent: the stylesheet is valid, the component
- * renders, and the drawer simply looks wrong inside the real sidebar.
+ * These are not style tests. Each one pins a rule that is silent when broken:
+ * the stylesheet is valid, the component renders, and the surface simply looks
+ * wrong inside the real frame.
  */
 
 import assert from 'node:assert/strict'
@@ -22,55 +22,54 @@ const STYLES = (() => {
   return SOURCE.slice(start, SOURCE.indexOf(String.fromCharCode(96), start))
 })()
 
-test('the drawer never establishes a size container', () => {
-  // The Host's footer is a flex ROW, and inline-size containment makes a flex
-  // item ignore its own content when sizing: the drawer collapsed to 0px and
-  // every width query inside it matched the narrow branch. The result was a
-  // vertical rail inside a WIDE sidebar — the exact bug this pins.
-  // Comments mention the property on purpose, so look for declarations only.
+test('the overlay never defines a click-blocking frame', () => {
+  // The overlay layer is click-through by contract. Our root must keep that
+  // property so the Host's conversation between the rail and the pane stays
+  // interactive; only the rail, the pane and their controls opt back in.
   const withoutComments = STYLES.replace(/\/\*[\s\S]*?\*\//gu, '')
   assert.ok(!/container-type\s*:/u.test(withoutComments), 'no container-type declaration')
   assert.ok(!/@container/u.test(withoutComments), 'no container queries keyed off our own box')
+  assert.match(withoutComments, /[.]nxw-shell [{][^}]*pointer-events:\s*none/u)
+  assert.match(withoutComments, /[.]nxw-srail [{][^}]*pointer-events:\s*auto/u)
+  assert.match(withoutComments, /[.]nxw-spane [{][^}]*pointer-events:\s*auto/u)
 })
 
-test('the drawer claims its width inside the Host flex row', () => {
-  // A flex item sizes to its content on the main axis, so width: auto is not
-  // the full sidebar here.
-  const rule = STYLES.match(/[.]nxw-drawer [{]([^}]*)[}]/u)
-  assert.ok(rule !== null, 'the drawer rule exists')
-  assert.match(rule[1], /flex:\s*1 1 auto/u)
-  assert.match(rule[1], /width:\s*100%/u)
+test('the rail owns the left column for the whole frame', () => {
+  const rule = STYLES.match(/[.]nxw-srail [{]([^}]*)[}]/u)
+  assert.ok(rule !== null, 'the rail rule exists')
+  assert.match(rule[1], /position:\s*absolute/u)
+  assert.match(rule[1], /left:\s*0/u)
+  assert.match(rule[1], /top:\s*0/u)
+  assert.match(rule[1], /bottom:\s*0/u)
 })
 
-test('the rail layout is keyed off the Host collapsed attribute', () => {
-  // Not a width query: the Host already decides this and publishes it. Asking
-  // our own box duplicated the decision and got it wrong.
-  assert.match(STYLES, /\[data-sidebar-collapsed\][^{]*[.]nxw-drawer-head/u)
-  assert.match(STYLES, /\[data-sidebar-collapsed\][^{]*[.]nxw-iconbtn/u)
+test('the workbench list is pinned to the rail foot and scrolls on its own', () => {
+  const foot = STYLES.match(/[.]nxw-srail-bottom [{]([^}]*)[}]/u)
+  assert.ok(foot !== null, 'the bottom section exists')
+  assert.match(foot[1], /flex:\s*0 1 auto/u)
+  assert.match(foot[1], /max-height/u)
+  assert.match(foot[1], /border-top/u)
+  const list = STYLES.match(/[.]nxw-srail-list [{]([^}]*)[}]/u)
+  assert.ok(list !== null, 'the list rule exists')
+  assert.match(list[1], /overflow:\s*auto/u)
+  assert.match(list[1], /min-height:\s*0/u)
 })
 
-test('the rail uses the Host own control geometry', () => {
-  // 36x36 boxes on a 12px rhythm with the md radius is what the Host's rail
-  // controls are; anything else reads as a foreign column inside the rail.
-  const icon = STYLES.match(/\[data-sidebar-collapsed\][^{]*[.]nxw-iconbtn [{]([^}]*)[}]/u)
-  assert.ok(icon !== null, 'collapsed icon rule exists')
-  assert.match(icon[1], /width:\s*36px/u)
-  assert.match(icon[1], /height:\s*36px/u)
-  assert.match(icon[1], /radius-md/u)
-  const actions = STYLES.match(/\[data-sidebar-collapsed\][^{]*[.]nxw-drawer-actions [{]([^}]*)[}]/u)
-  assert.ok(actions !== null, 'collapsed actions rule exists')
-  assert.match(actions[1], /gap:\s*12px/u)
+test('the panel-list entry is the only front door', () => {
+  // The footer drawer and the right-Sidebar tab were the same product in two
+  // other places; neither registration may come back.
+  assert.match(SOURCE, /ctx[.]slots[.]inject\('sidebar[.]panellist'/u)
+  assert.match(SOURCE, /id:\s*PANEL_ID/u)
+  assert.ok(!SOURCE.includes("ctx.slots.inject('sidebar.footer.action'"), 'no footer drawer')
+  assert.ok(!SOURCE.includes("ctx.slots.inject('sidebar.right.pane.tab'"), 'no right dock')
 })
 
-test('a collapsed rule never hides the heading outside the rail', () => {
-  // The heading is only dropped on the rail, where 36px cannot hold a word.
-  // Everywhere else it is visible and ellipsises.
-  const hiding = [...STYLES.matchAll(/([^{}]*)[.]nxw-drawer-title\s*[{][^}]*display:\s*none/gu)]
-  for (const match of hiding) {
-    assert.match(match[1], /data-sidebar-collapsed/u, 'the title is only hidden on the rail')
-  }
-  const base = STYLES.match(/[.]nxw-drawer-title [{]([^}]*)[}]/u)
-  assert.ok(base !== null)
-  assert.match(base[1], /text-overflow:\s*ellipsis/u)
-  assert.ok(!/display:\s*none/u.test(base[1]), 'the heading is visible by default')
+test('the pane chrome is usable even for a frame that draws its own', () => {
+  // A `frame: 'none'` workbench keeps no title bar, so the floating strip is
+  // the only route to the session picker, the layout settings and the way out.
+  assert.match(STYLES, /[.]nxw-spane-tools/u)
+  assert.match(STYLES, /[.]nxw-spane--bare [.]nxw-spane-tools/u)
+  assert.match(SOURCE, /className: 'nxw-spane-tools'/u)
+  assert.match(SOURCE, /nav[.]toggleLayoutSettings/u)
+  assert.match(SOURCE, /nav[.]backToDsh/u)
 })

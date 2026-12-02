@@ -7,8 +7,9 @@
  * boundary for the record of which workbenches the user added and which
  * conversations belong to them.
  *
- * The browser half (`client.js`) renders the sidebar entry, the page, the
- * docked seat and the row mark. It never writes the state file itself.
+ * The browser half (`client.js`) renders the sidebar panel entry, the
+ * full-screen surface, the workbench split and the row mark. It never writes
+ * the state file itself.
  */
 
 import os from 'node:os'

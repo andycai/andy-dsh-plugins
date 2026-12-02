@@ -103,13 +103,13 @@ some way back.
 | Prop | Meaning |
 | --- | --- |
 | `workbench` | your normalised descriptor |
-| `sessionId` | the conversation it is docked beside, `undefined` on the full page |
+| `sessionId` | the conversation shown beside the pane |
 | `actions` | the panel API below |
 | `service` | `ctx.workbenches` itself, for anything else |
 | `t` | this namespace's translator |
 
-The same component runs on the full page and in the docked seat. Do not assume
-which: lay out against the container's width.
+A panel has one host: the split beside its conversation. Lay out against the
+container's width rather than assuming a particular pane size.
 
 ### `actions`
 
@@ -117,11 +117,11 @@ which: lay out against the container's width.
 | --- | --- |
 | `workbenchId`, `note`, `setNote(text)` | your identity and the frame's free-text note |
 | `sessions` | the conversation ids this workbench owns |
-| `sessionId` | the conversation you are docked beside, if any |
+| `sessionId` | the conversation shown beside the pane |
 | `openSession(id)` | open a conversation in the Host's own view |
 | `startSession(options)` | create a conversation (in your folder when you have one), claim it, open it |
 | `bindSession(id)` | claim a conversation **once**; a refusal is correct behaviour |
-| `openFullPage()`, `openDocked()` | switch surface |
+| `openFullPage()`, `openDocked()` | open the worktable home; open this panel's split |
 | `folder` | your project folder, or `''` |
 | `pickFolder()` | ask the Host for a directory; **returns** it, does not adopt it |
 | `setFolder(path \| null)` | adopt or clear your project folder |

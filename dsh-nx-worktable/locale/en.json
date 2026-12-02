@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Worktable",
-    "description": "Hosts workbenches: business apps that plugins register at runtime. A workbench panel can fill the main area, or sit docked beside the native conversation with the conversation left untouched. Adding a workbench claims new conversations for it once, and ownership never moves afterwards; removing it keeps its notes, hidden workspaces and conversation ownership. A frame with no workbench plugin shows how to add one rather than an empty record list. State lives in data/nx-worktable under the DSH home."
+    "description": "Hosts workbenches: business apps that plugins register at runtime. The entry in the sidebar's panel list opens a full-screen worktable: functions and a workbench list pinned to the bottom-left of the rail, with the business panel beside the native conversation. The conversation's side, its collapsed state and the workbench's default state are configurable. Adding a workbench claims new conversations for it once, and ownership never moves afterwards; removing it keeps its notes, hidden workspaces and conversation ownership. A frame with no workbench plugin shows how to add one rather than an empty record list. State lives in data/nx-worktable under the DSH home."
   },
   "panel": "Worktable"
 }

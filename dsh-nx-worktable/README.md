@@ -49,95 +49,71 @@ the question, the answer or any conversation text. Because the identity names
 the pending interaction by its opaque key, acknowledging one question does not
 acknowledge the next one.
 
-## Three surfaces
+## One front door, two modes
 
-| Surface | What it is |
+The sidebar's own **global panel list** (top-left, beside Plugins) carries one
+**Worktable** entry. Selecting it raises one full-screen surface; there is no
+second list in the sidebar footer and no right-Sidebar tab.
+
+| Mode | What it is |
 | --- | --- |
-| **the drawer** (sidebar footer) | a section header like the Host's own **Workspaces** row — the title on the left, three icons on the right: **▦** the workbench list, **✦** make one, **⛉** the market. Below it, the workbenches the user added, as cards. Every card opens the split. |
-| **the workbenches page** (main slot) | three tabs — **Added**, **Market**, **Installed packages** |
-| **the make-a-workbench page** (main slot) | the authoring form |
+| **home** | Full-screen. A left rail owns the worktable: functions at the top — *My workbenches*, *Market*, *Installed*, *Make a workbench* — and every added workbench pinned to the bottom-left. The right side is the selected function page. |
+| **workbench** | The rail stays; the selected workbench stands beside the Host's own conversation. Default: conversation on the left, workbench on the right. |
 
-Two pages, because "which workbenches do I have" and "make me a new one" are
-different activities; three tabs, because adding, installing and auditing
-packages are three answers, not one screen.
+`Back to DSH` in the rail (and the home header) closes the surface and restores
+the conversation exactly where it was.
+
+### The workbench split
+
+The workbench pane and the conversation are real neighbours, not a page and a
+tab. The Host gives a plugin one surface, and the conversation is not a
+component a plugin can render, so the split is made by moving the conversation's
+own frame out of the way while the pane renders in the frame-wide overlay.
+
+The pane's controls make the layout configurable at the point of use:
+
+| Control | Meaning |
+| --- | --- |
+| **conversation side** | left (default) or right; the workbench always takes the other side |
+| **collapse / expand conversation** | hide the Host column and let the workbench fill the space |
+| **hide / show workbench** | keep the conversation; the pane can be reopened from the floating button |
+| **layout settings** | side, plus the defaults used when a workbench is opened: workbench expanded or conversation-only, and the conversation expanded or collapsed |
+| **drag / arrow keys on the divider** | resize; the ratio is kept per browser |
+
+Those preferences are display state, so they live in `localStorage`
+(`dsh.nx-worktable.ui.v1`), never in the Host document: two windows may
+reasonably disagree about them.
 
 What this replaced, and why:
 
-- a **navigation rail with five entries** — *My workbenches*, *Control room*,
-  *Market*, *Installed*, *Make a workbench* — where three described the same
-  activity and one duplicated the sidebar under a different name;
-- a **fake "default workbench"** hard-coded into the drawer, which looked
-  exactly like a card but was a link to a page;
-- a **third navigation entry in the sidebar's own panel list** ("Worktable"),
-  sitting among Plugins and Build center, where nothing about workbenches
-  belongs;
-- a **collapse chevron** in the drawer header, duplicating the Host's own
-  sidebar collapse.
+- **the drawer in the sidebar footer** — a second navigation column inside the
+  Host's own sidebar, and the reason "open my workbench" and "manage my
+  workbenches" lived in two different corners of the app;
+- **the docked right-Sidebar tab** — a fallback that showed the same product on
+  the wrong side of the window;
+- **a navigation rail with five entries** where three described the same
+  activity and one duplicated the sidebar under a different name.
 
-The header follows the Host's section-header grammar exactly, because that is
-what it is: a heading and the actions that belong to that heading. Two rules
-came out of getting this wrong:
+### Reversible, and never a second host
 
-- **The title is never clipped.** It shrinks and ellipsises, but at a width
-  where a title can fit it is shown: an earlier version dropped it far too
-  early and left a column of unexplained glyphs where a heading should be.
-- **The rail follows the Host, not a second opinion.** At the Host's 56px
-  collapsed rail the section becomes a rail of its own: heading hidden (as the
-  Host does — it sets `max-width: 0` on its own collapsed labels), and each
-  action a 36x36 box on a 12px rhythm, the same geometry as the Host's own rail
-  controls, centred on the same line as the cards. The threshold is a container
-  query, so it reacts to the column the Host gives us.
-The rail layout is **driven by the Host's own attribute**, not by measuring our
-own box:
-
-```css
-[data-sidebar-collapsed] .nxw-drawer-head { /* vertical */ }
-```
-
-That is a bug fix, not a style preference. The Host already decides whether its
-sidebar is collapsed and publishes it on the frame, so querying our own width
-was a second opinion — and a broken one. Three traps, all of which shipped:
-
-- **Inline-size containment collapses a flex item.** `.nxw-drawer` set
-  `container-type: inline-size` for the query to work. But the Host's footer is
-  a flex **row**, and containment makes a flex item ignore its own content when
-  sizing: the drawer measured **0px** inside a 300px sidebar, so every width
-  query matched the narrow branch. The visible result was a vertical rail of
-  icons inside a *wide* sidebar. Measured both ways: 300px as a block child,
-  0px as a flex-row item.
-- **An element cannot match a container query it establishes itself.** The query
-  resolves against the nearest *ancestor* container, so `.nxw-drawer { gap }`
-  inside `@container` silently never applied.
-- **Container queries add no specificity.** An earlier block sat *above* the
-  rules it overrode, so the base `margin-left: auto` won and the icons sat 8px
-  off the cards' centre line.
-
-One rhythm, not two stacks: in the rail the header and the list share a single
-12px gap, so the icons and the cards read as one column rather than two groups
-with a seam between them. Rail controls are the Host's own geometry — 36×36
-boxes on that rhythm with the md radius.
-
-`tests/client.shell.test.js` pins all of this: no `container-type`, an explicit
-width on the drawer, and rail rules keyed off `[data-sidebar-collapsed]`.
-
-Three consequences are load-bearing:
-
-- **Removal is reversible.** *Available* lists every registered workbench the
-  user has not added, so a workbench removed from the drawer can be put back.
-  Without it, removal was a one-way door: the package stayed installed and
-  registered, but nothing on screen named it.
-- **The panel never renders on either page.** The panel's only host is the split
-  beside its conversation, so there is no second set of controls to drift.
-- **The drawer collapses by itself.** It is a container query, not a toggle: the
-  Host already owns whether the sidebar is narrow, so the drawer follows that
-  instead of keeping a second opinion in localStorage.
+- **Removal is reversible.** *My workbenches* lists every registered workbench
+  the user has not added, so a removed one can be put back. Without it, removal
+  was a one-way door: the package stayed installed and registered, but nothing
+  on screen named it.
+- **The panel never renders on the management pages.** Its only host is the
+  split beside its conversation, so there is no second set of controls to
+  drift.
+- **The Host's navigation is untouched.** The rail covers the Host's sidebar
+  visually, but the Host's own collapse state, width and controls are never
+  rewritten; the conversation column is restored exactly when the surface
+  closes.
 
 ## Status
 
 The status of every workbench is a column on the *Added* section, beside the
 workbench it describes: **working**, **needs you**, **run ended**, or idle, with
-a *Mark seen* action when a question is pending. The drawer carries the same
-state as a dot, because "what is running" is a glance.
+a *Mark seen* action when a question is pending. The rail's bottom-left list
+carries the same state as a dot, because "what is running" is a glance.
 
 It is a **mirror**, and that is a design constraint rather than a description:
 
@@ -367,10 +343,12 @@ is where the user learns which of the two happened.
 
 ## Opening a workbench
 
-The drawer is the front door: every workbench the user added is a card in the
-sidebar, with a status dot and the folder it works in. Clicking a card opens the
-**split workspace** — the workbench on the left, the Host's own conversation on
-the right — so a workbench can be operated and developed with the agent beside it.
+The rail's bottom-left list is the front door: every workbench the user added,
+with a status dot and the folder it works in. Clicking one opens the **split
+workspace** — by default the Host's own conversation on the left and the
+workbench on the right — so a workbench can be operated and developed with the
+agent beside it. The layout settings can put the conversation on the right
+instead; the workbench always takes the other side.
 
 That is the shape that makes the product useful, and the Host does not provide it.
 `main` is a *keyed single slot*: exactly one panel is in the centre column, and
@@ -378,10 +356,10 @@ the Conversation is one of those panels. A plugin cannot render a second column,
 and it cannot render the conversation at all. So the split is built from the two
 things a plugin *does* have:
 
-1. our panel renders in the frame-wide `shell.overlay`;
-2. the conversation's own frame is moved out of the way with a margin, and its
-   published content width is pinned so the column narrows instead of
-   overflowing.
+1. our pane renders in the frame-wide `shell.overlay`;
+2. the conversation's own frame is moved out of the way with margins on both
+   sides as needed, and its published content width is pinned so the column
+   narrows instead of overflowing.
 
 Everything about that is contained on purpose, because it is surgery on the
 Host's DOM:
@@ -390,18 +368,20 @@ Host's DOM:
 | --- | --- |
 | The anchor is found by `[data-phase]` and its two children | a documented marker, not a class name from a stylesheet |
 | Every written value is remembered and restored exactly | a margin that never restores is a broken app, so closing is the exact inverse, including the conversation's inline width variable |
-| An outside write to our margin closes the split | two surfaces must not both squeeze the column |
-| No anchor means the docked seat, not an error | a composition without the conversation panel still works |
+| An outside write to our margins closes the split | two surfaces must not both squeeze the column |
+| No conversation frame still anchors against the app frame | a composition without the conversation panel does not dead-end |
+| The rail only covers the Host's sidebar | the Host's collapse state, width and controls are never rewritten |
 
-The docked seat is a real right-Sidebar tab: a tab *type* with an address it
-claims (`nxw-workbench://…`), which is what the earlier version was missing — it
-registered a title with no address, so the seat could never open.
+The pane's own controls are part of the split, not a settings page: the session
+picker, the folder, reload-when-stale, collapse/expand conversation, hide/show
+workbench, layout settings, and close. A `frame: 'none'` panel gets those in a
+floating strip instead of a title bar.
 
 ### One gesture, not four
 
 There is exactly **one** way to open a workbench: `nav.showSession(workbenchId,
-sessionId?)`. The drawer card, the workbenches page's rows, the created-workbench
-flow and the split's own conversation picker all call it.
+sessionId?)`. The rail's list, the workbenches page's rows, the created-workbench
+flow and the pane's own conversation picker all call it.
 
 This is a design rule rather than a tidiness preference. An earlier version had
 four controls that looked like "open" and did four different things — one
@@ -412,13 +392,13 @@ word is a demo, not a product.
 
 Three consequences are worth stating, because all are enforced by tests:
 
-- **Neither page hosts a panel.** They list workbenches and their status; the
-  panel's only host is the split beside a conversation, so there is no second
-  set of buttons to drift out of sync.
-- **The folder is changed where it is used.** The split's title bar shows it and
-  a click changes it, so moving a workbench to another project needs no settings
-  page — and no list elsewhere repeats the control.
-- **A conversation is switched where it matters** — in the split's own header,
+- **The management pages never host a panel.** They list workbenches and their
+  status; the panel's only host is the split beside a conversation, so there is
+  no second set of buttons to drift out of sync.
+- **The folder is changed where it is used.** The pane's title bar shows it and a
+  click changes it, so moving a workbench to another project needs no settings
+  page.
+- **A conversation is switched where it matters** — in the pane's own header,
   from the conversations in the workbench's folder. Anywhere else, switching it
   would be a second place to get it wrong.
 
@@ -440,65 +420,35 @@ Opening a workbench with no folder yet asks for one, once, through the Host's
 picker. A folder with no conversation is not a dead end: opening it creates one
 there.
 
-## Two surfaces
+## One host, three frames
 
-A panel can run in two places, and the same component either way:
+A workbench panel has exactly one host: the split beside its conversation. The
+management pages never render one. Both the home and the workbench mode are the
+same `Panel` component, so a workbench never needs to know where it runs.
 
-| Where | What the user sees |
-| --- | --- |
-| **split workspace** (the way in) | the panel on the left, the conversation that lives in its folder on the right, a draggable divider, and the conversation picker in the panel's title bar |
-| **docked tab** in the right Sidebar | the panel beside the conversation in the centre column — the fallback when no conversation frame can be found |
-| **workbenches page** (the main slot) | three tabs: Added (with status and the available list), Market, Installed packages — never a panel |
-| **make-a-workbench page** (the main slot) | the authoring form, opened from the drawer's ✦ icon |
-
-Both the split and the docked seat render the same `Panel`, so a workbench never
-needs to know where it runs.
-
-A `frame: 'none'` panel draws its own chrome, so in the split it gets no title
-bar — only a floating close control, because leaving must stay possible.
-
-`frame` says how much of the page the panel gets. Every pixel of chrome the frame
-draws is a pixel the business app does not have, and two headers read as a bug:
+`frame` says how much of the pane the panel gets. Every pixel of chrome the
+frame draws is a pixel the business app does not have, and two headers read as a
+bug:
 
 | `frame` | The frame keeps | For |
 | --- | --- | --- |
-| `'card'` (default) | title header, a card around the panel, the conversation list | a panel that is one section of a page |
+| `'card'` (default) | title header, a card around the panel | a panel that is one section of a page |
 | `'body'` | its header — which carries the frame's actions, not your title — and nothing else | a panel with its own layout that wants the height |
-| `'none'` | nothing, not even the split's title bar | a panel that is a whole application |
+| `'none'` | nothing, not even the pane's title bar; the controls float | a panel that is a whole application |
 
-With `'none'` one floating control stays on screen and toggles the frame's
-navigation. It is not decoration: it is the only route to the market and the
-installed list. The split is the only place a panel runs, so neither page and
-neither tab is ever taken over by one — that rule has its own tests, because an
-earlier version broke it twice.
-
-The split is where most workbenches spend their time, and there the frame keeps
-one line: the workbench's name, its folder, a **Reload** control when its build
-changed, and a close. Everything else belongs to the panel.
-
-`customFrame: true` is the older boolean for the same idea, and still means
-`frame: 'body'`.
-
-## The space contract
-
-`frame` is not decoration: it is a promise about how many pixels the frame will
-spend on itself. Getting it wrong is what a workbench looks like when it is
-"almost working" — two headers, two navigations, a horizontal scrollbar.
-
-| `frame` | Frame draws | Give it to | Cost of getting it wrong |
-| --- | --- | --- | --- |
-| `'card'` | title header, a card, the conversation list | a panel that is one section of a page | a whole app squeezed into a card: cramped, scrolled, doubled chrome |
-| `'body'` | its header only | a panel with its own layout that wants the height | the panel's own title competes with the frame's — say which is which |
-| `'none'` | nothing, not even the split's title bar | a panel that is a whole application | no route out of the pane |
+With `'none'` a floating strip stays on screen with the controls that must never
+be unreachable: the conversation picker, collapse/expand, layout settings, and
+close. It is not decoration; it is the only route out of a pane that draws its
+own entire UI.
 
 Two rules hold in every frame, and each has tests:
 
-1. **The workbenches page is never taken over by a panel.** Its tabs are
-   reachable whatever workbench is in front and whatever its `frame` says. An
-   earlier version returned the full-frame panel before it looked at the view.
+1. **The management pages are never taken over by a panel.** Their rail and
+   content are reachable whatever workbench is in front and whatever its
+   `frame` says.
 2. **A `'none'` pane keeps a way out.** It loses the title bar — it draws its own
-   — but keeps one floating close control, because a pane the user cannot leave
-   is a dead end.
+   — but keeps the floating controls, because a pane the user cannot leave is a
+   dead end.
 
 `customFrame: true` is the deprecated boolean for `frame: 'body'`.
 
@@ -579,14 +529,14 @@ The panel receives:
 ```js
 {
   workbench,     // the normalised descriptor
-  sessionId,     // the session it is docked beside, or undefined on the full page
+  sessionId,     // the conversation the panel is shown beside
   actions: {
     workbenchId, note, setNote,
     sessions,    // conversation ids owned by this workbench
     sessionId,
     folder, setFolder(pathOrNull), pickFolder(),
     openSession(id), startSession(options), bindSession(id),
-    openFullPage(), openDocked(),
+    openFullPage(), openDocked(),   // the home surface and the split's pane
     mountArtifact({ uri, paneId?, kind?, title? }), artifacts: { claim, list, take, drop, subscribe },
     embed(workbenchId, { sessionId, fill }),
   },
@@ -679,16 +629,17 @@ itself. Desktop adds these by patching the Host (`ui-sidebar`,
 `ui-workspace`, `ui-layout`, `web-frontend`); they are not plugin seats:
 
 1. **No sidebar-top mode switcher.** Desktop's `sidebar.quickSwitcher` slot does
-   not exist in the Web GUI. The switcher therefore lives in the Worktable page
-   and in the docked tab's own header; it cannot sit beside the sidebar title.
+   not exist in the Web GUI. The worktable switcher therefore lives in the
+   full-screen rail and in the workbench pane's own header; it cannot sit beside
+   the sidebar title.
 2. **No sidebar session filtering.** Desktop filters the session list to the
    current workbench through `uiWorkspace.registerSessionFilter`, added by a
    patch. Here the full list stays the Host's; ownership shows as a mark on the
    conversation row and in each workbench's own conversation list. No session is
    ever hidden.
 3. **No conversation embedded inside a plugin panel.** A plugin cannot render
-   the host's conversation node; "business full page + conversation on demand"
-   therefore switches to the Conversation panel instead of embedding it.
+   the host's conversation node; "business pane beside the conversation"
+   therefore moves the Host's own conversation frame instead of embedding it.
 
 Everything else follows the reference: workbenches are registered apps, panels
 are hosted rather than reimplemented, ownership is a one-time claim, and
@@ -732,8 +683,8 @@ node tests/live.host.mjs  --cordis <path to @deepseek-ai/cordis>
 ```
 
 The second renders every surface with the real React — page states, the market,
-installed and authoring views, the three frames, the docked tab and the row
-mark — and then runs a **matrix**: every page state crossed with every view.
+installed and authoring views, the three frames, the full-screen rail, the split
+pane and the row mark — and then runs a **matrix**: every page state crossed with every view.
 That matrix is the coverage this frame needed and did not have: each branch had
 been tested alone, so "a full-frame workbench is active and the user clicks
 Market" was never asked, and the answer was a switch that did nothing. Reverting

@@ -250,32 +250,34 @@ test('an unreadable response body still reports the HTTP status', async () => {
 })
 
 test('the sockets the module registers match the surfaces it draws', async () => {
-  const loaded = await loadClient({ services: { sidebarRightTabs: { register: () => () => {} } } })
+  const loaded = await loadClient()
   try {
     const names = loaded.registrations.map(entry => entry.options.name ?? entry.options.key).filter(Boolean)
-    // Two pages, not one: the workbench list and making a workbench are
-    // different activities, and each is its own main-slot key.
+    // One main entry: the full-screen surface hosts every page.
     const keys = loaded.registrations.filter(entry => entry.options.name === 'main').map(entry => entry.options.key)
-    assert.deepEqual(keys.sort(), ['nx-worktable', 'nx-worktable-author'])
-    // The drawer, the ownership mark and the docked seat.
-    assert.ok(names.includes('sidebar.footer.action'), 'drawer')
+    assert.deepEqual(keys, ['nx-worktable'])
+    // The front door is the top-left panel list, not a sidebar-footer drawer.
+    assert.ok(names.includes('sidebar.panellist'), 'panel-list entry')
+    assert.ok(!names.includes('sidebar.footer.action'), 'no sidebar-footer drawer')
+    // The full-screen surface and the ownership mark.
+    assert.ok(names.includes('shell.overlay'), 'full-screen surface')
     assert.ok(names.includes('sidebar.session.row.trailing'), 'ownership mark')
-    assert.ok(names.includes('sidebar.right.pane.tab'), 'docked surface')
-    // No entry in the sidebar's panel list: these pages are reached from the
-    // drawer beside the workbenches they are about, and a third navigation for
-    // the same two destinations was exactly the clutter this removed.
-    assert.ok(!names.includes('sidebar.panellist'), 'no panel-list entry')
-    const tab = loaded.registrations.find(entry => entry.options.name === 'sidebar.right.pane.tab')
-    assert.equal(tab.options.key, 'nx-worktable')
+    // The workbench is shown beside the conversation in the overlay, not in a
+    // right-Sidebar tab.
+    assert.ok(!names.includes('sidebar.right.pane.tab'), 'no right-Sidebar dock')
+    const panel = loaded.registrations.find(entry => entry.options.name === 'sidebar.panellist')
+    assert.equal(panel.options.id, 'nx-worktable')
+    assert.equal(panel.options.order, 8)
   } finally {
     loaded.dispose()
   }
 })
 
-test('without a right-Sidebar service the docked surface is skipped, not fatal', async () => {
+test('the surface does not depend on a right-Sidebar service', async () => {
   const loaded = await loadClient()
   const names = loaded.registrations.map(entry => entry.options.name).filter(Boolean)
   assert.ok(names.includes('main'))
+  assert.ok(names.includes('shell.overlay'))
   assert.ok(!names.includes('sidebar.right.pane.tab'))
   loaded.dispose()
 })

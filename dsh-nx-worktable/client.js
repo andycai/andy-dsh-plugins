@@ -31,7 +31,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } = React
+    const { useCallback, useEffect, useMemo, useRef, useState } = React
 
     // react-dom is part of the browser module baseline, so a dialog can be
     // portalled to `document.body` and escape a transformed Host ancestor.
@@ -43,10 +43,6 @@ window.__ModuleLoader__.load({
 
     const NS = 'nxWorktable'
     const PANEL_ID = 'nx-worktable'
-    /** The make-a-workbench page: a separate main-slot key, so it is its own page. */
-    const AUTHOR_PANEL_ID = 'nx-worktable-author'
-    const TAB_ID = 'nx-worktable'
-    const TAB_KIND = 'nx-worktable.workbench'
     const API = '_nx-worktable/api'
 
     /** Copy for both baseline locales. */
@@ -64,18 +60,15 @@ window.__ModuleLoader__.load({
 
 
       add: '添加',
-      remove: '从侧栏移除',
+      remove: '从工作台移除',
       removeTitle: '移除工作台「{title}」？',
-      removeBody: '它会从侧栏消失；它的会话归属、笔记和隐藏设置都会保留，重新添加即可恢复。',
+      removeBody: '它会从工作台列表中消失；它的会话归属、笔记和隐藏设置都会保留，重新添加即可恢复。',
       pin: '置顶',
       unpin: '取消置顶',
       pinned: '已置顶',
 
 
-      openPage: '整页打开',
 
-      switcher: '切换工作台',
-      sessions: '工作台会话',
 
 
       pickCancelled: '未选择文件夹，没有创建任何内容。',
@@ -113,7 +106,7 @@ window.__ModuleLoader__.load({
       marketUpdating: '正在更新…',
       marketRemove: '卸载',
       marketRemoving: '正在卸载…',
-      marketAddToSidebar: '添加到侧栏',
+      marketAddToSidebar: '添加到工作台',
       marketWebNative: 'Web 版',
       marketLocal: '本机目录',
       marketRegistry: '软件包',
@@ -160,7 +153,7 @@ window.__ModuleLoader__.load({
       checkWarning: '提醒',
       installUnknown: '暂时无法确认安装结果，请刷新后查看已安装列表。',
       diagnosticsTitle: '{n} 个工作台有问题',
-      diagnosticsBody: '注册或渲染失败的工作台不会出现在侧栏切换里。把下面的原因交给开发助手即可定位。',
+      diagnosticsBody: '注册或渲染失败的工作台不会出现在工作台列表里。把下面的原因交给开发助手即可定位。',
       diagnosticsHide: '收起',
       diagnosticsShow: '查看详情',
       stageRegister: '注册',
@@ -203,21 +196,42 @@ window.__ModuleLoader__.load({
       splitClose: '关闭工作台',
       splitResize: '拖动调整宽度',
       missingWorkbench: '这个工作台没有加载：它可能已卸载，或注册失败。',
-      drawerAdd: '添加或安装工作台',
 
-      drawerCreate: '制作工作台',
-      drawerCreateHint: '生成一个新的工作台包，并立刻安装、打开它',
-      drawerEmpty: '还没有工作台。用上面的市场图标安装一个，或直接制作一个。',
-      drawerOpenList: '打开工作台列表',
-      drawerOpenMarket: '打开工作台市场',
+      drawerEmpty: '还没有工作台。去市场安装一个，或直接制作一个。',
       manageTitle: '工作台',
 
       manageClose: '返回会话',
+      backToDsh: '返回 DSH',
+      navMine: '我的工作台',
+      navMarket: '市场',
+      navInstalled: '已安装',
+      navAuthor: '制作工作台',
+      railList: '工作台列表',
+      railListEmpty: '还没有工作台',
+      railListCount: '{n} 个',
+      railManage: '打开工作台列表',
+      layoutSettings: '布局设置',
+      layoutSide: '对话位置',
+      layoutSideLeft: '左侧',
+      layoutSideRight: '右侧',
+      layoutDefaults: '打开工作台时',
+      layoutWorkbenchOpen: '展开工作台',
+      layoutWorkbenchClosed: '仅显示对话',
+      layoutSession: '对话面板默认',
+      layoutSessionOpen: '展开',
+      layoutSessionCollapsed: '收起',
+      layoutHint: '这些偏好保存在当前浏览器。',
+      layoutDone: '完成',
+      collapseSession: '收起对话',
+      expandSession: '展开对话',
+      openWorkbenchPane: '打开工作台',
+      hideWorkbenchPane: '收起工作台',
+      paneSelected: '已选择「{title}」',
       sectionMine: '已添加',
       sectionAvailable: '可以添加',
       sectionMarket: '市场',
       sectionInstalled: '已安装的包',
-      availableHint: '这些工作台已经安装并注册，但不在侧栏里。添加后它就会出现在左下角。',
+      availableHint: '这些工作台已经安装并注册，但不在工作台列表里。添加后它就会固定在左下角。',
       folderChange: '更改项目文件夹',
       runEndedHint: '本轮已结束，不代表任务成功',
       manageConsoleNote: '状态来自宿主快照的只读镜像，不调用模型。',
@@ -272,18 +286,15 @@ window.__ModuleLoader__.load({
 
 
       add: 'Add',
-      remove: 'Remove from sidebar',
+      remove: 'Remove from the worktable',
       removeTitle: 'Remove the workbench “{title}”?',
-      removeBody: 'It leaves the sidebar; its session ownership, notes and hidden settings are kept, so adding it again restores them.',
+      removeBody: 'It leaves the worktable list; its session ownership, notes and hidden settings are kept, so adding it again restores them.',
       pin: 'Pin',
       unpin: 'Unpin',
       pinned: 'Pinned',
 
 
-      openPage: 'Open full page',
 
-      switcher: 'Switch workbench',
-      sessions: 'Workbench conversations',
 
 
       pickCancelled: 'No folder was chosen, so nothing was created.',
@@ -321,7 +332,7 @@ window.__ModuleLoader__.load({
       marketUpdating: 'Updating…',
       marketRemove: 'Uninstall',
       marketRemoving: 'Uninstalling…',
-      marketAddToSidebar: 'Add to sidebar',
+      marketAddToSidebar: 'Add to the worktable',
       marketWebNative: 'Web',
       marketLocal: 'Local folder',
       marketRegistry: 'Package',
@@ -368,7 +379,7 @@ window.__ModuleLoader__.load({
       checkWarning: 'Warning',
       installUnknown: 'The installation result is unconfirmed. Refresh and check Installed.',
       diagnosticsTitle: '{n} workbench problem(s)',
-      diagnosticsBody: 'A workbench that failed to register or render is missing from the sidebar switcher. Hand the reasons below to your development assistant.',
+      diagnosticsBody: 'A workbench that failed to register or render is missing from the worktable list. Hand the reasons below to your development assistant.',
       diagnosticsHide: 'Hide',
       diagnosticsShow: 'Show details',
       stageRegister: 'Registration',
@@ -411,21 +422,42 @@ window.__ModuleLoader__.load({
       splitClose: 'Close the workbench',
       splitResize: 'Drag to resize',
       missingWorkbench: 'That workbench is not loaded: it may have been removed, or it failed to register.',
-      drawerAdd: 'Add or install a workbench',
 
-      drawerCreate: 'Make a workbench',
-      drawerCreateHint: 'Generate a new workbench package, then install and open it',
-      drawerEmpty: 'No workbench yet. Install one from the market above, or make one.',
-      drawerOpenList: 'Open the workbench list',
-      drawerOpenMarket: 'Open the workbench market',
+      drawerEmpty: 'No workbench yet. Install one from the market, or make one.',
       manageTitle: 'Workbenches',
 
       manageClose: 'Back to the conversation',
+      backToDsh: 'Back to DSH',
+      navMine: 'My workbenches',
+      navMarket: 'Market',
+      navInstalled: 'Installed',
+      navAuthor: 'Make a workbench',
+      railList: 'Workbenches',
+      railListEmpty: 'No workbenches yet',
+      railListCount: '{n}',
+      railManage: 'Open the workbench list',
+      layoutSettings: 'Layout settings',
+      layoutSide: 'Conversation side',
+      layoutSideLeft: 'Left',
+      layoutSideRight: 'Right',
+      layoutDefaults: 'When opening a workbench',
+      layoutWorkbenchOpen: 'Expand the workbench',
+      layoutWorkbenchClosed: 'Show the conversation only',
+      layoutSession: 'Conversation default',
+      layoutSessionOpen: 'Expanded',
+      layoutSessionCollapsed: 'Collapsed',
+      layoutHint: 'These preferences are kept in this browser.',
+      layoutDone: 'Done',
+      collapseSession: 'Collapse the conversation',
+      expandSession: 'Expand the conversation',
+      openWorkbenchPane: 'Open the workbench',
+      hideWorkbenchPane: 'Hide the workbench',
+      paneSelected: '“{title}” is selected',
       sectionMine: 'Added',
       sectionAvailable: 'Available',
       sectionMarket: 'Market',
       sectionInstalled: 'Installed packages',
-      availableHint: 'These are installed and registered but not in the sidebar. Adding one puts it in the drawer.',
+      availableHint: 'These are installed and registered but not in the worktable list. Adding one pins it to the bottom-left of the rail.',
       folderChange: 'Change the project folder',
       runEndedHint: 'run ended does not mean the task succeeded',
       manageConsoleNote: 'Status is a read-only mirror of the Host snapshots; it calls no model.',
@@ -570,6 +602,14 @@ window.__ModuleLoader__.load({
       ],
       chevronLeft: [['path', { d: 'M19.4 8.6 12 16l7.4 7.4' }]],
       chevronRight: [['path', { d: 'M12.6 8.6 20 16l-7.4 7.4' }]],
+      sliders: [
+        ['path', { d: 'M6 10h20' }],
+        ['path', { d: 'M6 16h20' }],
+        ['path', { d: 'M6 22h20' }],
+        ['circle', { cx: 12, cy: 10, r: 2.4 }],
+        ['circle', { cx: 20, cy: 16, r: 2.4 }],
+        ['circle', { cx: 15, cy: 22, r: 2.4 }],
+      ],
     }
 
     /** Draw one workbench glyph. */
@@ -1026,8 +1066,7 @@ window.__ModuleLoader__.load({
 [data-sidebar-collapsed] .nxw-dcard { width: 36px; height: 36px; padding: 0; justify-content: center; border-radius: var(--dsw-radius-md, 8px); }
 [data-sidebar-collapsed] .nxw-dcard-body,
 [data-sidebar-collapsed] .nxw-dcard-meta,
-[data-sidebar-collapsed] .nxw-drawer-empty,
-[data-sidebar-collapsed] .nxw-dot-status { display: none; }
+[data-sidebar-collapsed] .nxw-drawer-empty { display: none; }
 .nxw-split { position: absolute; z-index: 2; display: flex; flex-direction: column; overflow: hidden; border-right: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-base); box-shadow: 2px 0 12px color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent); }
 .nxw-split-head { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 8px; border-bottom: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); }
 .nxw-split-name { flex: none; max-width: 40%; font-size: 12.5px; font-weight: 620; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1050,6 +1089,79 @@ window.__ModuleLoader__.load({
   .nxw-rail-list .nxw-item { flex: 0 0 auto; width: auto; max-width: 220px; }
   .nxw-rail-foot { display: flex; border-top: 0; padding: 0 10px 10px; flex-wrap: wrap; }
 }
+
+/* ---- the full-screen worktable surface ------------------------------- */
+.nxw-shell { position: absolute; inset: 0; z-index: 30; pointer-events: none !important; }
+.nxw-shell--home { pointer-events: auto !important; background: var(--dsw-alias-bg-base); }
+.nxw-srail { position: absolute; left: 0; top: 0; bottom: 0; z-index: 2; display: flex; flex-direction: column; width: auto; max-width: 44vw; min-width: 0; overflow: hidden; background: var(--dsw-alias-bg-layer-1); border-right: 1px solid var(--dsw-alias-border-l1); box-shadow: 2px 0 16px color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent); pointer-events: auto !important; }
+.nxw-srail-top { flex: 0 0 auto; display: grid; gap: 9px; padding: 18px 12px 10px; }
+.nxw-srail-brand { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 0 6px 2px; }
+.nxw-srail-logo { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-brand-primary); }
+.nxw-srail-brandtext { min-width: 0; display: grid; line-height: 1.3; }
+.nxw-srail-title { font-size: 14px; font-weight: 650; }
+.nxw-srail-sub { font-size: 11px; color: var(--dsw-alias-label-secondary); }
+.nxw-srail-back { display: flex; align-items: center; gap: 6px; width: 100%; padding: 7px 9px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+@media (hover: hover) { .nxw-srail-back:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); } }
+.nxw-srail-back:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.nxw-srail-nav { display: grid; gap: 2px; padding: 2px 0; }
+.nxw-srail-item { display: flex; align-items: center; gap: 9px; width: 100%; padding: 8px 9px; border-radius: 9px; border: 1px solid transparent; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 13px; text-align: left; cursor: pointer; min-width: 0; }
+@media (hover: hover) { .nxw-srail-item:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); } }
+.nxw-srail-item[aria-current="page"] { background: var(--dsw-alias-bg-layer-2); border-color: var(--dsw-alias-border-l2); color: var(--dsw-alias-label-primary); font-weight: 580; }
+.nxw-srail-item:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.nxw-srail-spacer { flex: 1 1 auto; min-height: 10px; }
+.nxw-srail-bottom { flex: 0 1 auto; min-height: 0; max-height: 56%; display: flex; flex-direction: column; gap: 6px; padding: 10px 8px 12px; border-top: 1px solid var(--dsw-alias-border-l1); }
+.nxw-srail-head { display: flex; align-items: center; gap: 6px; padding: 0 4px; min-width: 0; }
+.nxw-srail-head-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; color: var(--dsw-alias-label-secondary); }
+.nxw-srail-count { flex: none; font-size: 11px; color: var(--dsw-alias-label-secondary); }
+.nxw-srail-head .nxw-iconbtn { margin-left: auto; }
+.nxw-srail-list { flex: 1 1 auto; min-height: 0; overflow: auto; display: grid; gap: 2px; align-content: start; padding-right: 2px; }
+.nxw-srail-wb { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 7px 8px; border-radius: 9px; border: 1px solid transparent; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+@media (hover: hover) { .nxw-srail-wb:hover { background: var(--dsw-alias-bg-layer-2); } }
+.nxw-srail-wb[data-active="true"] { background: var(--dsw-alias-bg-layer-2); border-color: var(--dsw-alias-border-l2); }
+.nxw-srail-wb:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.nxw-srail-wb:disabled { opacity: .6; cursor: default; }
+.nxw-srail-wb-icon { flex: none; display: grid; place-items: center; width: 20px; height: 20px; color: var(--dsw-alias-brand-primary); }
+.nxw-srail-wb-body { flex: 1 1 auto; min-width: 0; display: grid; }
+.nxw-srail-wb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 560; }
+.nxw-srail-wb-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: var(--dsw-alias-label-secondary); }
+.nxw-srail-empty { margin: 0; padding: 4px 8px; font-size: 11.5px; color: var(--dsw-alias-label-secondary); }
+.nxw-srail-settings { flex: none; display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 9px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12.5px; cursor: pointer; }
+@media (hover: hover) { .nxw-srail-settings:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); } }
+.nxw-srail-settings:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.nxw-home { position: absolute; left: 0; top: 0; right: 0; bottom: 0; margin-left: var(--nxw-rail-width, 260px); display: flex; flex-direction: column; overflow: hidden; background: var(--dsw-alias-bg-base); pointer-events: auto !important; }
+.nxw-home-head { flex: 0 0 auto; display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 20px clamp(16px, 3vw, 40px) 10px; border-bottom: 1px solid var(--dsw-alias-border-l1); }
+.nxw-home-heading { min-width: 0; display: grid; gap: 2px; }
+.nxw-home-title { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
+.nxw-home-sub { margin: 0; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.nxw-home-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.nxw-home-body > .nxw-page { flex: 1 1 auto; min-height: 0; }
+/* The home pages are a work surface, not a centred marketing column: start
+   beside the rail and use the width the screen actually has. */
+.nxw-home .nxw-inner { max-width: 1180px; margin-left: 0; }
+.nxw-page--bare { height: 100%; }
+.nxw-page--bare .nxw-scroll { flex: 1 1 auto; min-height: 0; }
+.nxw-entry-hold { height: 100%; background: var(--dsw-alias-bg-base); }
+.nxw-spane { position: absolute; z-index: 2; display: flex; flex-direction: column; overflow: hidden; background: var(--dsw-alias-bg-base); pointer-events: auto !important; }
+.nxw-spane--right { border-left: 1px solid var(--dsw-alias-border-l1); box-shadow: -2px 0 16px color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent); }
+.nxw-spane--left { border-right: 1px solid var(--dsw-alias-border-l1); box-shadow: 2px 0 16px color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent); }
+.nxw-spane-head { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 8px; border-bottom: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); }
+.nxw-spane-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.nxw-spane-body > * { flex: 1 1 auto; min-height: 0; }
+.nxw-spane-grip { position: absolute; top: 0; bottom: 0; width: 8px; z-index: 3; cursor: col-resize; background: transparent; }
+/* The pane clips its content, so the divider lives just inside its edge
+   rather than hanging outside it where it would be ungrabbable. */
+.nxw-spane--right .nxw-spane-grip { left: 0; }
+.nxw-spane--left .nxw-spane-grip { right: 0; }
+.nxw-spane-grip:hover, .nxw-spane-grip:focus-visible { background: color-mix(in srgb, var(--dsw-alias-brand-primary) 45%, transparent); outline: none; }
+.nxw-spane-tools { position: absolute; top: 8px; right: 8px; z-index: 3; display: flex; align-items: center; gap: 6px; padding: 4px; border-radius: 10px; background: color-mix(in srgb, var(--dsw-alias-bg-overlay) 88%, transparent); border: 1px solid var(--dsw-alias-border-l1); }
+.nxw-spane--bare .nxw-spane-tools { top: auto; bottom: 12px; right: 12px; }
+.nxw-spane-tools .nxw-split-pick { flex: 0 1 200px; }
+.nxw-shell-open { position: absolute; right: 20px; bottom: 20px; z-index: 3; display: inline-flex; align-items: center; gap: 7px; padding: 7px 13px; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-overlay); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12.5px; font-weight: 560; box-shadow: 0 6px 22px color-mix(in srgb, var(--dsw-alias-label-primary) 14%, transparent); cursor: pointer; pointer-events: auto !important; }
+.nxw-shell-open:hover { border-color: var(--dsw-alias-brand-primary); }
+.nxw-shell-open:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+.nxw-layout-pop { position: absolute; left: calc(var(--nxw-rail-width, 260px) + 14px); top: 14px; z-index: 6; width: min(330px, calc(100vw - 40px)); display: grid; gap: 12px; padding: 16px; border-radius: 14px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-overlay); box-shadow: 0 18px 48px color-mix(in srgb, var(--dsw-alias-label-primary) 20%, transparent); pointer-events: auto !important; }
+.nxw-layout-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.nxw-layout-title { margin: 0; font-size: 15px; font-weight: 650; }
 `
 
     /**
@@ -1808,7 +1920,9 @@ window.__ModuleLoader__.load({
         startSession: options => nav.startWorkbenchSession(entry, options),
         bindSession: id => service.bindSession(id, entry.id),
         openFullPage: () => nav.openWorktable(),
-        openDocked: () => nav.openDock(),
+        // The split is the only host now; "docked" keeps its published name
+        // for panels built against the earlier API and means the same pane.
+        openDocked: () => { void nav.openWorkbench(entry.id) },
         /**
          * Ask the Host for a directory.
          *
@@ -2650,8 +2764,19 @@ window.__ModuleLoader__.load({
      */
     const UI_KEY = 'dsh.nx-worktable.ui.v1'
 
+    /**
+     * Display preferences, kept in this browser on purpose.
+     *
+     * - `splitWidth` is the workbench pane's share of the split.
+     * - `side` is where the workbench sits relative to the conversation.
+     * - `workbenchOpen` and `conversationCollapsed` are the defaults applied
+     *   when a workbench is opened; the pane controls can still toggle them.
+     *
+     * They are not *facts* about a workbench, so they never enter the Host
+     * document: two windows may reasonably disagree about them.
+     */
     function readUiPrefs() {
-      const fallback = { splitWidth: 0.62 }
+      const fallback = { splitWidth: 0.55, side: 'left', workbenchOpen: true, conversationCollapsed: false }
       try {
         const raw = localStorage.getItem(UI_KEY)
         if (typeof raw !== 'string' || raw === '') return fallback
@@ -2661,6 +2786,9 @@ window.__ModuleLoader__.load({
           splitWidth: typeof parsed?.splitWidth === 'number' && parsed.splitWidth > 0.2 && parsed.splitWidth < 0.9
             ? parsed.splitWidth
             : fallback.splitWidth,
+          side: parsed?.side === 'right' ? 'right' : 'left',
+          workbenchOpen: parsed?.workbenchOpen !== false,
+          conversationCollapsed: parsed?.conversationCollapsed === true,
         }
       } catch {
         return fallback
@@ -2671,6 +2799,64 @@ window.__ModuleLoader__.load({
       try {
         localStorage.setItem(UI_KEY, JSON.stringify({ ...readUiPrefs(), ...patch }))
       } catch {}
+    }
+
+    /** The narrowest the worktable rail is allowed to be. */
+    const RAIL_MIN = 260
+
+    /**
+     * The worktable surface is one state machine, not a page plus a drawer.
+     *
+     * - `closed` shows DSH exactly as it was;
+     * - `home` is the full-screen worktable: rail, functions, and one content
+     *   page;
+     * - `workbench` keeps the rail, and shows the selected workbench beside the
+     *   Host's own conversation.
+     *
+     * It is module scope rather than React state because two separate slots
+     * (the main-panel entry and the frame-wide overlay) have to agree on it,
+     * and the split engine outside React reads it as well.
+     */
+    const surface = {
+      mode: 'closed',
+      tab: rememberedTab,
+      workbenchId: null,
+      workbenchOpen: readUiPrefs().workbenchOpen,
+      conversationCollapsed: readUiPrefs().conversationCollapsed,
+      defaultWorkbenchOpen: readUiPrefs().workbenchOpen,
+      defaultConversationCollapsed: readUiPrefs().conversationCollapsed,
+      side: readUiPrefs().side,
+      settingsOpen: false,
+      notice: null,
+      listeners: new Set(),
+      subscribe(listener) {
+        this.listeners.add(listener)
+        return () => { this.listeners.delete(listener) }
+      },
+      notify() {
+        for (const listener of [...this.listeners]) {
+          try {
+            listener()
+          } catch (error) {
+            console.warn('nx-worktable: surface listener failed', error)
+          }
+        }
+      },
+      /**
+       * Apply a patch and publish it.
+       * @param {object} patch - state members to change.
+       */
+      set(patch) {
+        Object.assign(this, patch)
+        this.notify()
+      },
+    }
+
+    /** Subscribe a component to the surface state. */
+    function useSurface() {
+      const [, bump] = useState(0)
+      useEffect(() => surface.subscribe(() => { bump(value => value + 1) }), [])
+      return surface
     }
 
     /** A normalised path, for comparing what the Host reports with what the user chose. */
@@ -2760,14 +2946,26 @@ window.__ModuleLoader__.load({
        */
       epoch: 0,
       workbenchId: null,
-      /** The overlay's width in pixels, resolved from the ratio at anchor time. */
+      /** The workbench pane's width in pixels, resolved at anchor time. */
       width: 0,
-      ratio: 0.62,
+      /** The workbench pane's share of the space right of the rail. */
+      ratio: readUiPrefs().splitWidth,
+      /** Geometry relative to the app frame: the rail ends at `left`, the pane at `right`. */
       geom: null,
+      frame: null,
+      frameLeft: 0,
+      railWidth: RAIL_MIN,
+      /** The current pane box, or null while the workbench pane is closed. */
+      pane: null,
       root: null,
       header: null,
       viewArea: null,
-      saved: { headerMargin: '', viewMargin: '', widthVar: '', hadWidthVar: false },
+      saved: {
+        headerMarginLeft: '', headerMarginRight: '', viewMarginLeft: '', viewMarginRight: '',
+        headerVisibility: '', viewVisibility: '', widthVar: '', hadWidthVar: false, rootInert: false,
+      },
+      /** True while this engine writes the styles it also observes. */
+      writing: false,
       observers: { resize: null, mutation: null, yield: null },
       listeners: new Set(),
 
@@ -2806,50 +3004,150 @@ window.__ModuleLoader__.load({
         return best
       },
 
-      /** Measure the frame and the two children the margin belongs on. */
+      /** The app frame: where overlay coordinates start. */
+      findFrame() {
+        if (typeof document === 'undefined') return null
+        const layer = document.querySelector('[data-shell-overlay]')
+        if (layer?.parentElement) return layer.parentElement
+        const root = this.findRoot()
+        return root?.offsetParent ?? null
+      },
+
+      /** Measure the frame and the conversation children the margins belong on. */
       anchor() {
         const root = this.findRoot()
-        if (root === null) {
+        const frameElement = this.findFrame()
+        let frameRect = null
+        if (frameElement !== null && frameElement !== undefined) {
+          frameRect = frameElement.getBoundingClientRect()
+          if ((frameRect.width ?? 0) <= 0 || (frameRect.height ?? 0) <= 0) frameRect = null
+        }
+        if (frameRect === null && root !== null) {
+          // jsdom (and some embedded hosts) have no measured app frame: the
+          // conversation root is then the only box to measure against.
+          const rect = root.getBoundingClientRect()
+          frameRect = { left: 0, top: 0, right: rect.right, bottom: rect.bottom, width: rect.right, height: rect.bottom }
+        }
+        if (frameRect === null) {
           this.root = null
           this.geom = null
           return false
+        }
+        this.frame = {
+          left: frameRect.left ?? 0,
+          top: frameRect.top ?? 0,
+          right: frameRect.right ?? frameRect.width ?? 0,
+          bottom: frameRect.bottom ?? frameRect.height ?? 0,
+          width: frameRect.width ?? 0,
+          height: frameRect.height ?? 0,
+        }
+        this.frameLeft = this.frame.left
+        if (root === null) {
+          // A composition without a conversation still gets a stage: the rail
+          // covers the navigation column and the workbench fills the rest.
+          this.root = null
+          this.header = null
+          this.viewArea = null
+          this.railWidth = RAIL_MIN
+          const frameWidth = this.frame.width || (RAIL_MIN + 320)
+          this.geom = {
+            left: RAIL_MIN,
+            right: Math.max(RAIL_MIN + 320, frameWidth),
+            top: 0,
+            bottom: this.frame.height || 0,
+            width: Math.max(320, frameWidth - RAIL_MIN),
+          }
+          return true
         }
         const header = root.children[0]
         const viewArea = root.children[1] ?? root.children[0]
         if (viewArea === undefined) return false
         const rect = root.getBoundingClientRect()
-        const headerRect = header === undefined ? null : header.getBoundingClientRect()
-        const top = headerRect !== null && headerRect.height > 0 ? headerRect.bottom : rect.top
         this.root = root
         this.header = header ?? null
         this.viewArea = viewArea
-        this.geom = { left: rect.left, top, right: rect.right, bottom: rect.bottom, width: rect.width }
-        this.width = Math.round(Math.min(
-          Math.max(320, rect.width * this.ratio),
-          Math.max(320, rect.width - 300),
-        ))
+        this.geom = {
+          left: Math.max(0, rect.left - this.frame.left),
+          right: Math.max(0, rect.right - this.frame.left),
+          top: Math.max(0, rect.top - this.frame.top),
+          bottom: Math.max(0, rect.bottom - this.frame.top),
+          width: rect.width,
+        }
+        // The rail covers the Host's navigation column exactly when it is wide
+        // enough; when that column is collapsed, the rail keeps its own minimum
+        // and the conversation is pushed the rest of the way.
+        this.railWidth = Math.max(RAIL_MIN, Math.round(this.geom.left))
         return true
       },
 
+      /** The workbench pane box for the current state, or null when it is closed. */
+      computePane() {
+        if (this.geom === null) return null
+        if (surface.workbenchOpen !== true) return null
+        const available = Math.max(320, this.geom.right - this.railWidth)
+        if (surface.conversationCollapsed === true) {
+          return { left: this.railWidth, top: 0, width: available, height: this.geom.bottom }
+        }
+        // On a narrow frame neither side can keep 320px; split what is there.
+        const minPane = available < 640 ? Math.max(160, Math.round(available * 0.4)) : 320
+        const maxPane = Math.max(minPane, available - (available < 640 ? minPane : 320))
+        const width = Math.round(Math.min(Math.max(minPane, available * this.ratio), maxPane))
+        // `surface.side` is the conversation's side; the workbench takes the
+        // opposite one. The default (conversation left) is therefore the
+        // workbench on the right.
+        const workbenchRight = surface.side !== 'right'
+        const left = workbenchRight ? this.geom.right - width : this.railWidth
+        this.width = width
+        return { left, top: 0, width, height: this.geom.bottom }
+      },
+
       /**
-       * Make room: push the conversation right by the overlay's width.
+       * Make room: push the conversation away from the rail and, when it is
+       * open, away from the workbench pane.
        *
        * Both children move, not just the content: a header that stayed at the
        * old edge while the messages shifted is the "almost working" look this
        * kind of surgery produces when it is done halfway.
        */
       apply() {
-        const { viewArea, header, root, geom, width } = this
-        if (viewArea === null || geom === null) return
-        const gap = 10
-        const left = width + gap + 'px'
-        viewArea.style.marginLeft = left
-        if (header !== null && header !== undefined) header.style.marginLeft = left
-        // The conversation publishes its own content width and clamps it to a
-        // minimum; without pinning it, a squeezed column overflows instead of
-        // narrowing.
-        if (root !== null) {
-          root.style.setProperty('--dsh-chat-user-width', Math.max(240, Math.round(geom.width - width - gap)) + 'px')
+        const { viewArea, header, root, geom } = this
+        if (geom === null) return
+        this.writing = true
+        this.pane = this.computePane()
+        try {
+          if (root === null || viewArea === null || viewArea === undefined) {
+            this.notify()
+            return
+          }
+          const base = Math.max(0, this.railWidth - geom.left)
+          const gap = 10
+          const collapsed = surface.workbenchOpen === true && surface.conversationCollapsed === true
+          const pane = this.pane
+          let left = base
+          let right = 0
+          if (pane !== null && !collapsed) {
+            // The workbench is on the opposite side of the conversation.
+            if (surface.side !== 'right') right = pane.width + gap
+            else left = base + pane.width + gap
+          }
+          viewArea.style.marginLeft = left + 'px'
+          viewArea.style.marginRight = right + 'px'
+          viewArea.style.visibility = collapsed ? 'hidden' : ''
+          this.applied = { left: left + 'px', right: right + 'px' }
+          if (header !== null && header !== undefined) {
+            header.style.marginLeft = left + 'px'
+            header.style.marginRight = right + 'px'
+            header.style.visibility = collapsed ? 'hidden' : ''
+          }
+          if (collapsed) root.setAttribute('inert', '')
+          else root.removeAttribute('inert')
+          // The conversation publishes its own content width and clamps it to a
+          // minimum; without pinning it, a squeezed column overflows instead of
+          // narrowing.
+          const conversationWidth = Math.max(240, Math.round(geom.width - left - right))
+          root.style.setProperty('--dsh-chat-user-width', conversationWidth + 'px')
+        } finally {
+          this.writing = false
         }
         this.notify()
       },
@@ -2858,32 +3156,50 @@ window.__ModuleLoader__.load({
       remember() {
         const { viewArea, header, root } = this
         this.saved = {
-          headerMargin: header?.style?.marginLeft ?? '',
-          viewMargin: viewArea?.style?.marginLeft ?? '',
+          headerMarginLeft: header?.style?.marginLeft ?? '',
+          headerMarginRight: header?.style?.marginRight ?? '',
+          viewMarginLeft: viewArea?.style?.marginLeft ?? '',
+          viewMarginRight: viewArea?.style?.marginRight ?? '',
+          headerVisibility: header?.style?.visibility ?? '',
+          viewVisibility: viewArea?.style?.visibility ?? '',
           widthVar: root?.style?.getPropertyValue('--dsh-chat-user-width') ?? '',
           hadWidthVar: (root?.style?.getPropertyValue('--dsh-chat-user-width') ?? '') !== '',
+          rootInert: root?.hasAttribute?.('inert') === true,
         }
       },
 
       /** Put the conversation back exactly where it was. */
       restore() {
         const { viewArea, header, root } = this
-        if (viewArea !== null && viewArea !== undefined) viewArea.style.marginLeft = this.saved.viewMargin
-        if (header !== null && header !== undefined) header.style.marginLeft = this.saved.headerMargin
+        if (viewArea !== null && viewArea !== undefined) {
+          viewArea.style.marginLeft = this.saved.viewMarginLeft
+          viewArea.style.marginRight = this.saved.viewMarginRight
+          viewArea.style.visibility = this.saved.viewVisibility
+        }
+        if (header !== null && header !== undefined) {
+          header.style.marginLeft = this.saved.headerMarginLeft
+          header.style.marginRight = this.saved.headerMarginRight
+          header.style.visibility = this.saved.headerVisibility
+        }
         if (root !== null && root !== undefined) {
           if (this.saved.hadWidthVar) root.style.setProperty('--dsh-chat-user-width', this.saved.widthVar)
           else root.style.removeProperty('--dsh-chat-user-width')
+          if (this.saved.rootInert) root.setAttribute('inert', '')
+          else root.removeAttribute('inert')
         }
       },
 
       /**
        * Open the split for one workbench.
-       * @param {string} workbenchId - the workbench to show on the left.
-       * @param {number} [ratio] - the left pane's share of the width.
-       * @returns {boolean} whether the Host gave us a conversation frame to sit beside.
+       * @param {string} workbenchId - the workbench to show.
+       * @param {number} [ratio] - the pane's share of the space beside the rail.
+       * @returns {boolean} whether there was a frame to anchor against.
        */
       open(workbenchId, ratio = readUiPrefs().splitWidth) {
-        if (this.active && this.workbenchId === workbenchId) return true
+        if (this.active && this.workbenchId === workbenchId) {
+          this.apply()
+          return true
+        }
         if (this.active) this.close()
         this.ratio = ratio
         if (!this.anchor()) return false
@@ -2894,6 +3210,20 @@ window.__ModuleLoader__.load({
         this.observe()
         this.notify()
         return true
+      },
+
+      /** Re-measure and re-apply without changing what is open. */
+      refresh() {
+        if (!this.active) return
+        if (this.geom === null || (this.root !== null && !this.root.isConnected)) {
+          if (!this.anchor()) {
+            this.close()
+            return
+          }
+        } else {
+          this.anchor()
+        }
+        this.apply()
       },
 
       close() {
@@ -2907,6 +3237,7 @@ window.__ModuleLoader__.load({
         this.header = null
         this.viewArea = null
         this.geom = null
+        this.pane = null
         this.notify()
       },
 
@@ -2938,17 +3269,15 @@ window.__ModuleLoader__.load({
           const viewArea = this.root.children[1] ?? this.root.children[0]
           if (header !== this.header || viewArea !== this.viewArea) onResize()
         }
-        // Someone else writing our margin means another surface owns the
-        // column now; step aside rather than fight it.
+        // Someone else writing our margins means another surface owns the
+        // column now; step aside rather than fight it. Our own writes set
+        // `writing`, so they never count as somebody else.
         const onYield = () => {
-          if (!this.active || this.viewArea === null || this.viewArea === undefined) return
-          const expected = this.width + 10 + 'px'
-          if (this.viewArea.style.marginLeft !== expected) {
-            if (this.viewArea.style.marginLeft === '') {
-              this.close()
-            } else {
-              this.close()
-            }
+          if (!this.active || this.writing || this.applied === undefined) return
+          if (this.viewArea === null || this.viewArea === undefined) return
+          if (this.viewArea.style.marginLeft !== this.applied.left
+            || this.viewArea.style.marginRight !== this.applied.right) {
+            this.close()
           }
         }
         // Both observers are optional: a composition (or a test DOM) without
@@ -2981,22 +3310,37 @@ window.__ModuleLoader__.load({
         this.observers = { resize: null, mutation: null, yield: null }
       },
 
-      /** Resize the left pane from a drag, clamped to keep both sides usable. */
+      /** Resize the pane, clamped to keep both sides usable. */
       setWidth(px) {
         if (!this.active || this.geom === null) return
-        const limit = Math.max(320, this.geom.width - 300)
-        this.width = Math.round(Math.min(Math.max(320, px), limit))
-        this.ratio = this.width / this.geom.width
+        const available = Math.max(320, this.geom.right - this.railWidth)
+        const minPane = available < 640 ? Math.max(160, Math.round(available * 0.4)) : 320
+        const maxPane = Math.max(minPane, available - (available < 640 ? minPane : 320))
+        this.width = Math.round(Math.min(Math.max(minPane, px), maxPane))
+        this.ratio = this.width / available
         this.apply()
+      },
+
+      /**
+       * Resize from a pointer position on the divider.
+       * @param {number} clientX - the pointer's viewport x.
+       */
+      setWidthFromClient(clientX) {
+        if (!this.active || this.geom === null) return
+        const local = clientX - this.frameLeft
+        // Conversation left means the workbench is on the right: its left edge
+        // is the divider.
+        if (surface.side !== 'right') this.setWidth(this.geom.right - local)
+        else this.setWidth(local - this.railWidth)
       },
 
       /** Persist the split width for the next open. */
       commitWidth() {
-        if (this.ratio > 0.2 && this.ratio < 0.9) writeUiPrefs({ splitWidth: this.ratio })
+        if (this.ratio > 0.15 && this.ratio < 0.9) writeUiPrefs({ splitWidth: this.ratio })
       },
     }
 
-    /** Subscribe a component to the split state. */
+    /** Subscribe a component to the split engine's state. */
     function useSplit() {
       const [, bump] = useState(0)
       useEffect(() => split.subscribe(() => { bump(value => value + 1) }), [])
@@ -3004,14 +3348,292 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * The workbench pane, rendered in the frame-wide overlay.
+     * The worktable rail: the one navigation column of the full-screen surface.
      *
-     * It draws exactly one piece of chrome — a title bar carrying the name, the
-     * folder and a close control — because every pixel here is taken from the
-     * conversation beside it. The panel itself fills the rest.
+     * Top: what the worktable can do (my workbenches, market, installed, make
+     * one). Bottom, fixed: every workbench the user added, so the list never
+     * scrolls away with the content. This replaces the sidebar drawer: one
+     * entry in the Host's top-left panel list opens the surface, and the list
+     * lives inside it rather than at the foot of the Host's sidebar.
      */
-    function SplitOverlay({ service, nav, t }) {
+    function WorktableRail({ service, nav, t }) {
       useFrameStyles()
+      const s = useSurface()
+      const state = useSplit()
+      const view = useWorktables(service)
+      const [, bump] = useState(0)
+      const [busy, setBusy] = useState(false)
+      const [failure, setFailure] = useState(null)
+      const [notice, setNotice] = useState(null)
+
+      useEffect(() => {
+        if (service.state === null) void service.load().catch(() => {})
+        return () => {}
+      }, [service])
+      useEffect(() => runtime.subscribe(() => { bump(value => value + 1) }), [])
+
+      const activeId = s.workbenchId ?? state.workbenchId
+      const width = state.railWidth > 0 ? state.railWidth : RAIL_MIN
+      const functions = [
+        { id: 'mine', label: t('navMine'), glyph: 'grid' },
+        { id: 'market', label: t('navMarket'), glyph: 'bag' },
+        { id: 'installed', label: t('navInstalled'), glyph: 'layers' },
+        { id: 'author', label: t('navAuthor'), glyph: 'spark' },
+      ]
+
+      const open = entry => {
+        setFailure(null)
+        setNotice(null)
+        setBusy(true)
+        void nav.openWorkbench(entry.id).then(result => {
+          if (result === 'cancelled') setNotice(t('pickCancelled'))
+          else if (result === 'no-folder' || result === 'needs-folder') setNotice(t('drawerNeedFolder'))
+          else if (result === 'no-session') setNotice(t('drawerNeedSession'))
+        }).catch(error => { setFailure(errorText(t, error)) })
+          .finally(() => { setBusy(false) })
+      }
+
+      const row = entry => {
+        const facts = workbenchRuntimeOf(service, entry.id, Date.now())
+        const folder = service.folderOf(entry.id)
+        const active = activeId === entry.id
+        return h('button', {
+          key: entry.id,
+          type: 'button',
+          className: 'nxw-srail-wb',
+          'data-active': active ? 'true' : 'false',
+          'aria-current': active ? 'page' : undefined,
+          disabled: busy,
+          title: (folder === '' ? t('drawerNoFolder') : folder) + '\n' + entry.panelTitle,
+          onClick: () => open(entry),
+        },
+          h('span', { className: 'nxw-srail-wb-icon' }, h(WorkbenchIcon, { icon: entry.icon, size: 16 })),
+          h('span', { className: 'nxw-srail-wb-body' },
+            h('span', { className: 'nxw-srail-wb-name' }, entry.panelTitle),
+            h('span', { className: 'nxw-srail-wb-meta' },
+              folder === '' ? t('drawerNoFolder') : t('drawerSessionCount', { n: sessionsInFolder(folder).length })),
+          ),
+          facts.status === 'idle'
+            ? null
+            : h('span', { className: 'nxw-dot-status', 'data-status': facts.status, title: t(STATUS_LABELS[facts.status]) }),
+        )
+      }
+
+      return h('aside', { className: 'nxw-srail', style: { width: width + 'px' }, 'aria-label': t('panel') },
+        h('div', { className: 'nxw-srail-top' },
+          h('div', { className: 'nxw-srail-brand' },
+            h('span', { className: 'nxw-srail-logo' }, h(WorktableIcon, { size: 19 })),
+            h('span', { className: 'nxw-srail-brandtext' },
+              h('span', { className: 'nxw-srail-title' }, t('panel')),
+              h('span', { className: 'nxw-srail-sub' }, t('title')),
+            ),
+          ),
+          h('button', {
+            type: 'button', className: 'nxw-srail-back',
+            title: t('backToDsh'), 'aria-label': t('backToDsh'),
+            onClick: () => nav.backToDsh(),
+          }, h(Glyph, { name: 'chevronLeft', size: 15 }), h('span', null, t('backToDsh'))),
+          h('nav', { className: 'nxw-srail-nav', 'aria-label': t('panel') },
+            functions.map(item => h('button', {
+              key: item.id,
+              type: 'button',
+              className: 'nxw-srail-item',
+              'aria-current': s.mode === 'home' && s.tab === item.id ? 'page' : undefined,
+              onClick: () => nav.openWorktableTab(item.id),
+            },
+              h(Glyph, { name: item.glyph, size: 17 }),
+              h('span', null, item.label),
+            )),
+          ),
+        ),
+        h('div', { className: 'nxw-srail-spacer' }),
+        h('section', { className: 'nxw-srail-bottom', 'aria-label': t('railList') },
+          h('div', { className: 'nxw-srail-head' },
+            h('span', { className: 'nxw-srail-head-title' }, t('railList')),
+            h('span', { className: 'nxw-srail-count' }, t('railListCount', { n: view.added.length })),
+            h('button', {
+              type: 'button', className: 'nxw-iconbtn',
+              title: t('navAuthor'), 'aria-label': t('navAuthor'),
+              onClick: () => nav.openWorktableTab('author'),
+            }, h(Glyph, { name: 'plus', size: 15 })),
+          ),
+          h('div', { className: 'nxw-srail-list' },
+            view.added.length === 0
+              ? h('p', { className: 'nxw-srail-empty' }, t('railListEmpty'))
+              : view.added.map(row),
+          ),
+          failure === null ? null : h('p', { className: 'nxw-error nxw-small' }, failure),
+          notice === null ? null : h('p', { className: 'nxw-muted nxw-small' }, notice),
+          h('button', {
+            type: 'button', className: 'nxw-srail-settings',
+            onClick: () => nav.toggleLayoutSettings(),
+          }, h(Glyph, { name: 'sliders', size: 15 }), h('span', null, t('layoutSettings'))),
+        ),
+      )
+    }
+
+    /** The layout preferences popover: side, and the defaults for opening. */
+    function LayoutSettings({ nav, t }) {
+      const s = useSurface()
+      const close = () => nav.toggleLayoutSettings()
+      return h('div', {
+        className: 'nxw-layout-pop',
+        role: 'dialog',
+        'aria-label': t('layoutSettings'),
+      },
+        h('div', { className: 'nxw-layout-head' },
+          h('h2', { className: 'nxw-layout-title' }, t('layoutSettings')),
+          h('button', {
+            type: 'button', className: 'nxw-btn nxw-btn-ghost nxw-split-btn',
+            title: t('layoutDone'), 'aria-label': t('layoutDone'), onClick: close,
+          }, '×'),
+        ),
+        h('label', { className: 'nxw-field' },
+          h('span', { className: 'nxw-label' }, t('layoutSide')),
+          h('select', {
+            className: 'nxw-select',
+            value: s.side,
+            onChange: event => nav.setLayoutSide(event.target.value),
+          },
+            h('option', { value: 'left' }, t('layoutSideLeft')),
+            h('option', { value: 'right' }, t('layoutSideRight')),
+          ),
+        ),
+        h('label', { className: 'nxw-field' },
+          h('span', { className: 'nxw-label' }, t('layoutDefaults')),
+          h('select', {
+            className: 'nxw-select',
+            value: s.defaultWorkbenchOpen ? 'open' : 'closed',
+            onChange: event => nav.setLayoutDefault('workbenchOpen', event.target.value === 'open'),
+          },
+            h('option', { value: 'open' }, t('layoutWorkbenchOpen')),
+            h('option', { value: 'closed' }, t('layoutWorkbenchClosed')),
+          ),
+        ),
+        h('label', { className: 'nxw-field' },
+          h('span', { className: 'nxw-label' }, t('layoutSession')),
+          h('select', {
+            className: 'nxw-select',
+            value: s.defaultConversationCollapsed ? 'collapsed' : 'open',
+            onChange: event => nav.setLayoutDefault('conversationCollapsed', event.target.value === 'collapsed'),
+          },
+            h('option', { value: 'open' }, t('layoutSessionOpen')),
+            h('option', { value: 'collapsed' }, t('layoutSessionCollapsed')),
+          ),
+        ),
+        h('p', { className: 'nxw-muted nxw-small' }, t('layoutHint')),
+      )
+    }
+
+    /** The home page of the full-screen surface: one function at a time. */
+    function WorktableHome({ service, nav, t }) {
+      const s = useSurface()
+      const labels = {
+        mine: t('navMine'),
+        market: t('navMarket'),
+        installed: t('navInstalled'),
+        author: t('navAuthor'),
+      }
+      return h('div', { className: 'nxw-home' },
+        h('header', { className: 'nxw-home-head' },
+          h('div', { className: 'nxw-home-heading' },
+            h('h1', { className: 'nxw-home-title' }, labels[s.tab] ?? t('title')),
+            h('p', { className: 'nxw-home-sub' }, t('title')),
+          ),
+          h('button', {
+            type: 'button', className: 'nxw-btn nxw-btn-ghost',
+            onClick: () => nav.backToDsh(),
+          }, t('backToDsh')),
+        ),
+        h('div', { className: 'nxw-home-body' },
+          h(WorkbenchesPage, { service, nav, t, tab: s.tab, chrome: false }),
+        ),
+      )
+    }
+
+    /**
+     * The full-screen surface, mounted in the frame-wide overlay.
+     *
+     * It is the single place that decides between the management pages and a
+     * workbench beside its conversation. The overlay layer is click-through, so
+     * only the rail and the workbench pane take pointer events; the Host's
+     * conversation between them stays interactive, exactly as it was.
+     */
+    function WorktableSurface({ service, nav, t }) {
+      useFrameStyles()
+      const s = useSurface()
+      const state = useSplit()
+      // One subscription keeps the pane geometry in step with preferences;
+      // every component subscribing would re-measure once per listener.
+      useEffect(() => surface.subscribe(() => { split.refresh() }), [])
+      const live = state.active || s.mode === 'workbench'
+      if (s.mode === 'closed' && !live) return null
+      const home = s.mode === 'home'
+      const railWidth = state.railWidth > 0 ? state.railWidth : RAIL_MIN
+      return h('div', {
+        className: 'nxw-shell' + (home ? ' nxw-shell--home' : ''),
+        'data-mode': home ? 'home' : 'workbench',
+        style: { '--nxw-rail-width': `min(${String(railWidth)}px, 44vw)` },
+      },
+        h(WorktableRail, { service, nav, t }),
+        home
+          ? h(WorktableHome, { service, nav, t })
+          : h(WorkbenchPane, { service, nav, t }),
+        !home && s.workbenchOpen !== true
+          ? h('button', {
+            type: 'button',
+            className: 'nxw-shell-open',
+            title: t('openWorkbenchPane'),
+            onClick: () => nav.toggleWorkbenchPane(),
+          }, h(WorktableIcon, { size: 15 }), h('span', null, t('openWorkbenchPane')))
+          : null,
+        s.settingsOpen ? h(LayoutSettings, { nav, t }) : null,
+      )
+    }
+
+    /**
+     * The main-panel entry. Selecting the sidebar icon mounts this, and the
+     * full-screen surface takes over; the entry itself only records the mode,
+     * because the overlay cannot be opened from the main column alone.
+     */
+    function WorktableEntry({ service, nav, t }) {
+      useFrameStyles()
+      useEffect(() => {
+        nav.openWorktableSurface()
+        // The main entry and the overlay are two slots: if the overlay is ever
+        // closed while this entry is still the selected panel, re-raise it
+        // rather than leaving a blank main column. The check is deferred one
+        // frame so "back to DSH" (which clears the panel in the same turn) is
+        // not mistaken for a stuck state.
+        let cancelled = false
+        const off = surface.subscribe(() => {
+          if (surface.mode !== 'closed') return
+          const schedule = typeof requestAnimationFrame === 'function'
+            ? requestAnimationFrame
+            : callback => setTimeout(callback, 0)
+          schedule(() => {
+            if (cancelled) return
+            if (surface.mode === 'closed' && nav.worktablePanelActive()) nav.openWorktableSurface()
+          })
+        })
+        return () => {
+          cancelled = true
+          off()
+        }
+      }, [])
+      return h('div', { className: 'nxw-entry-hold', 'aria-hidden': 'true' })
+    }
+
+    /**
+     * The workbench pane: the business panel beside the DSH conversation.
+     *
+     * It is positioned by the split engine, which also moves the conversation
+     * out of its way. The pane owns only its own chrome; the conversation is
+     * still the Host's, untouched except for the margins that make room.
+     */
+    function WorkbenchPane({ service, nav, t }) {
+      useFrameStyles()
+      const s = useSurface()
       const state = useSplit()
       useWorktables(service)
       // Every hook runs before the early return below: a component that returns
@@ -3021,30 +3643,7 @@ window.__ModuleLoader__.load({
       const [stale, setStale] = useState(false)
       const [reloading, setReloading] = useState(false)
       const [reloadError, setReloadError] = useState(null)
-      const [origin, setOrigin] = useState({ x: 0, y: 0 })
-      const boxRef = useRef(null)
-      const workbenchId = state.workbenchId
-
-      /*
-       * Where the overlay's coordinate space starts.
-       *
-       * The Host's overlay layer is `position: absolute` inside the frame, and
-       * that frame may itself sit in a transformed ancestor — so neither
-       * `fixed` nor a bare `left` measured against the viewport is correct.
-       * What is always correct is the offset of our containing block, which the
-       * browser already knows. Reading it once per open is deterministic; the
-       * previous attempt measured our own box and corrected by the difference,
-       * which fed its own output back in.
-       */
-      useLayoutEffect(() => {
-        const element = boxRef.current
-        if (element === null) return
-        const parent = element.offsetParent
-        const left = parent === null ? 0 : parent.getBoundingClientRect().left
-        const top = parent === null ? 0 : parent.getBoundingClientRect().top
-        if (Math.abs(left - origin.x) < 0.5 && Math.abs(top - origin.y) < 0.5) return
-        setOrigin({ x: left, y: top })
-      })
+      const workbenchId = s.workbenchId ?? state.workbenchId
 
       /*
        * Watch the build while this workbench is the one on screen.
@@ -3076,7 +3675,8 @@ window.__ModuleLoader__.load({
         }
       }, [service, workbenchId])
 
-      if (!state.active || state.geom === null) return null
+      if (!state.active || state.pane === null) return null
+      const pane = state.pane
       const entry = service.provider(workbenchId)
       const folder = service.folderOf(workbenchId)
 
@@ -3102,9 +3702,7 @@ window.__ModuleLoader__.load({
 
       const startDrag = event => {
         event.preventDefault()
-        const originX = event.clientX
-        const startWidth = state.width
-        const move = moveEvent => split.setWidth(startWidth + (moveEvent.clientX - originX))
+        const move = moveEvent => split.setWidthFromClient(moveEvent.clientX)
         const stop = () => {
           window.removeEventListener('mousemove', move)
           window.removeEventListener('mouseup', stop)
@@ -3117,22 +3715,25 @@ window.__ModuleLoader__.load({
       // split keeps no title bar either — only floating controls, because close
       // and reload have to stay reachable.
       const bare = entry?.frame === 'none'
+      // The configured side names where the conversation sits; the workbench
+      // takes the other one.
+      const wbSide = s.side === 'right' ? 'left' : 'right'
       return h('div', {
-        className: bare ? 'nxw-split nxw-split--bare' : 'nxw-split',
-        ref: boxRef,
-        'data-workbench': state.workbenchId,
+        className: 'nxw-spane nxw-spane--' + wbSide + (bare ? ' nxw-spane--bare' : ''),
+        'data-workbench': workbenchId,
+        'data-side': wbSide,
         style: {
-          left: (state.geom.left - origin.x) + 'px',
-          top: (state.geom.top - origin.y) + 'px',
-          width: state.width + 'px',
-          height: Math.max(120, state.geom.bottom - state.geom.top) + 'px',
+          left: pane.left + 'px',
+          top: pane.top + 'px',
+          width: pane.width + 'px',
+          height: Math.max(120, pane.height) + 'px',
         },
         role: 'region',
         'aria-label': entry?.panelTitle ?? t('panel'),
       },
-        bare ? null : h('div', { className: 'nxw-split-head' },
+        bare ? null : h('div', { className: 'nxw-spane-head' },
           h('span', { className: 'nxw-item-glyph' }, h(WorkbenchIcon, { icon: entry?.icon ?? 'grid', size: 16 })),
-          h('span', { className: 'nxw-split-name', title: entry?.panelTitle ?? '' }, entry?.panelTitle ?? state.workbenchId),
+          h('span', { className: 'nxw-split-name', title: entry?.panelTitle ?? '' }, entry?.panelTitle ?? workbenchId),
           /*
            * The conversation picker lives here, not in the management page.
            *
@@ -3146,7 +3747,7 @@ window.__ModuleLoader__.load({
               title: t('splitNewHint'),
               onClick: async () => {
                 const created = await nav.startWorkbenchSession(entry, {})
-                if (created !== 'cancelled') await nav.showSession(state.workbenchId, created)
+                if (created !== 'cancelled') await nav.showSession(workbenchId, created)
               },
             }, t('splitNew'))
             : h('select', {
@@ -3154,7 +3755,7 @@ window.__ModuleLoader__.load({
               value: candidates.some(row => row.id === currentId) ? currentId : candidates[0].id,
               'aria-label': t('splitSessions'),
               title: t('splitSessions'),
-              onChange: event => { void nav.showSession(state.workbenchId, event.target.value) },
+              onChange: event => { void nav.showSession(workbenchId, event.target.value) },
             },
               ...candidates.map(row => h('option', { key: row.id, value: row.id },
                 (row.title === '' ? row.id : row.title) + (row.id === currentId ? ' ·' : ''))),
@@ -3190,8 +3791,24 @@ window.__ModuleLoader__.load({
             : null,
           h('button', {
             type: 'button', className: 'nxw-btn nxw-btn-ghost nxw-split-btn',
+            title: s.conversationCollapsed ? t('expandSession') : t('collapseSession'),
+            'aria-label': s.conversationCollapsed ? t('expandSession') : t('collapseSession'),
+            onClick: () => nav.toggleConversation(),
+          }, s.conversationCollapsed ? '⟨' : '⟩'),
+          h('button', {
+            type: 'button', className: 'nxw-btn nxw-btn-ghost nxw-split-btn',
+            title: t('hideWorkbenchPane'), 'aria-label': t('hideWorkbenchPane'),
+            onClick: () => nav.toggleWorkbenchPane(),
+          }, '▤'),
+          h('button', {
+            type: 'button', className: 'nxw-btn nxw-btn-ghost nxw-split-btn',
+            title: t('layoutSettings'), 'aria-label': t('layoutSettings'),
+            onClick: () => nav.toggleLayoutSettings(),
+          }, '⚙'),
+          h('button', {
+            type: 'button', className: 'nxw-btn nxw-btn-ghost nxw-split-btn',
             title: t('splitClose'), 'aria-label': t('splitClose'),
-            onClick: () => { split.close() },
+            onClick: () => nav.backToDsh(),
           }, '×'),
         ),
         reloadError === null ? null : h('p', { className: 'nxw-error nxw-small', style: { padding: '4px 8px', margin: 0 } }, reloadError),
@@ -3199,13 +3816,59 @@ window.__ModuleLoader__.load({
         // is a floating way out — losing it would strand the user in a page
         // whose navigation no longer exists.
         bare
-          ? h('button', {
-            type: 'button', className: 'nxw-split-float',
-            title: t('splitClose'), 'aria-label': t('splitClose'),
-            onClick: () => { split.close() },
-          }, '×')
+          ? h('div', { className: 'nxw-spane-tools' },
+            // A whole-app workbench draws its own chrome, so the pane keeps no
+            // title bar — but the controls that make the split usable must stay
+            // reachable, including which conversation is beside it.
+            candidates.length === 0
+              ? h('button', {
+                type: 'button', className: 'nxw-btn nxw-split-pick',
+                title: t('splitNewHint'),
+                onClick: async () => {
+                  const created = await nav.startWorkbenchSession(entry, {})
+                  if (created !== 'cancelled') await nav.showSession(workbenchId, created)
+                },
+              }, t('splitNew'))
+              : h('select', {
+                className: 'nxw-select nxw-split-pick',
+                value: candidates.some(row => row.id === currentId) ? currentId : candidates[0].id,
+                'aria-label': t('splitSessions'),
+                title: t('splitSessions'),
+                onChange: event => { void nav.showSession(workbenchId, event.target.value) },
+              },
+                ...candidates.map(row => h('option', { key: row.id, value: row.id },
+                  (row.title === '' ? row.id : row.title) + (row.id === currentId ? ' ·' : ''))),
+              ),
+            stale
+              ? h('button', {
+                type: 'button', className: 'nxw-btn nxw-btn-primary nxw-split-reload',
+                disabled: reloading, title: t('reloadHint'), onClick: () => void reload(),
+              }, reloading ? t('reloading') : t('reload'))
+              : null,
+            h('button', {
+              type: 'button', className: 'nxw-btn nxw-btn-ghost nxw-split-btn',
+              title: s.conversationCollapsed ? t('expandSession') : t('collapseSession'),
+              'aria-label': s.conversationCollapsed ? t('expandSession') : t('collapseSession'),
+              onClick: () => nav.toggleConversation(),
+            }, s.conversationCollapsed ? '⟨' : '⟩'),
+            h('button', {
+              type: 'button', className: 'nxw-btn nxw-btn-ghost nxw-split-btn',
+              title: t('hideWorkbenchPane'), 'aria-label': t('hideWorkbenchPane'),
+              onClick: () => nav.toggleWorkbenchPane(),
+            }, '▤'),
+            h('button', {
+              type: 'button', className: 'nxw-btn nxw-btn-ghost nxw-split-btn',
+              title: t('layoutSettings'), 'aria-label': t('layoutSettings'),
+              onClick: () => nav.toggleLayoutSettings(),
+            }, '⚙'),
+            h('button', {
+              type: 'button', className: 'nxw-btn nxw-btn-ghost nxw-split-btn',
+              title: t('splitClose'), 'aria-label': t('splitClose'),
+              onClick: () => nav.backToDsh(),
+            }, '×'),
+          )
           : null,
-        h('div', { className: 'nxw-split-body' },
+        h('div', { className: 'nxw-spane-body' },
           entry === undefined
             ? h('div', { className: 'nxw-center' },
               h('div', { className: 'nxw-center-card' },
@@ -3219,7 +3882,7 @@ window.__ModuleLoader__.load({
             : h(WorkbenchBody, { entry, service, sessionId: undefined, t, nav, fill: true }),
         ),
         h('div', {
-          className: 'nxw-split-grip',
+          className: 'nxw-spane-grip',
           role: 'separator',
           tabIndex: 0,
           'aria-orientation': 'vertical',
@@ -3228,127 +3891,13 @@ window.__ModuleLoader__.load({
           onKeyDown: event => {
             if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
             event.preventDefault()
-            split.setWidth(state.width + (event.key === 'ArrowRight' ? 32 : -32))
+            const step = event.key === 'ArrowLeft' ? -32 : 32
+            split.setWidth(pane.width + (wbSide === 'right' ? -step : step))
             split.commitWidth()
           },
         }),
       )
     }
-
-    /**
-     * The sidebar drawer: every workbench the user added, as a card.
-     *
-     * This is the product's front door, and it is the *only* list of "my
-     * workbenches" — a second one inside the main panel was pure duplication
-     * under a different name.
-     *
-     * Everything that is not a workbench the user added lives one click away, in
-     * the management page the header opens: install, add, remove, and make.
-     * The status dot stays here, because "what is running" is a glance, not a
-     * destination — the full detail is a column in that page.
-     */
-    function ProjectDrawer({ service, nav, t }) {
-      useFrameStyles()
-      const view = useWorktables(service)
-      const state = useSplit()
-      const [, bump] = useState(0)
-      const [busy, setBusy] = useState(false)
-      const [failure, setFailure] = useState(null)
-      const [notice, setNotice] = useState(null)
-
-      useEffect(() => {
-        if (service.state === null) void service.load().catch(() => {})
-        return () => {}
-      }, [service])
-      useEffect(() => runtime.subscribe(() => { bump(value => value + 1) }), [])
-
-      const added = view.added
-      const run = operation => {
-        setFailure(null)
-        setBusy(true)
-        Promise.resolve(operation())
-          .catch(error => { setFailure(errorText(t, error)) })
-          .finally(() => { setBusy(false) })
-      }
-
-      const open = entry => {
-        setFailure(null)
-        setNotice(null)
-        void nav.openWorkbench(entry.id).then(result => {
-          if (result === 'cancelled') setNotice(t('pickCancelled'))
-          else if (result === 'no-folder') setNotice(t('drawerNeedFolder'))
-          else if (result === 'no-session') setNotice(t('drawerNeedSession'))
-        }).catch(error => { setFailure(errorText(t, error)) })
-      }
-
-      const card = entry => {
-        const facts = workbenchRuntimeOf(service, entry.id, Date.now())
-        const folder = service.folderOf(entry.id)
-        const active = state.active && state.workbenchId === entry.id
-        return h('button', {
-          key: entry.id,
-          type: 'button',
-          className: 'nxw-dcard',
-          'data-active': active ? 'true' : 'false',
-          title: (folder === '' ? t('drawerNoFolder') : folder) + '\n' + entry.panelTitle,
-          'aria-pressed': active ? 'true' : 'false',
-          onClick: () => open(entry),
-        },
-          h('span', { className: 'nxw-dcard-icon' }, h(WorkbenchIcon, { icon: entry.icon, size: 17 })),
-          // The name and folder hide themselves when the column is narrow (see
-          // the container query on .nxw-drawer), so the card works in a
-          // collapsed sidebar without a toggle of our own.
-          h('span', { className: 'nxw-dcard-body' },
-            h('span', { className: 'nxw-dcard-name' }, entry.panelTitle),
-            h('span', { className: 'nxw-dcard-meta' },
-              folder === '' ? t('drawerNoFolder') : t('drawerSessionCount', { n: sessionsInFolder(folder).length }),
-            ),
-          ),
-          facts.status === 'idle' ? null : h('span', { className: 'nxw-dot-status', 'data-status': facts.status, title: t(STATUS_LABELS[facts.status]) }),
-        )
-      }
-
-      // A section-header icon button, sized and spaced like the Host's own
-      // section headers ("Workspaces") rather than as small text glyphs.
-      const iconButton = (key, label, glyph, onClick, extra = {}) => h('button', {
-        key,
-        type: 'button',
-        className: 'nxw-iconbtn',
-        title: label,
-        'aria-label': label,
-        onClick,
-        ...extra,
-      }, glyph)
-
-      /*
-       * A section header, exactly like the Host's "Workspaces" one above it:
-       * the title on the left, three icon buttons on the right.
-       *
-       *   [grid] workbenches   [spark] make a new one   [bag] the market
-       *
-       * The title is never hidden. An earlier version dropped it below a width
-       * threshold and centred the icons, which left a column of floating glyphs
-       * with no heading — the one thing a section header must not be.
-       */
-      return h('section', { className: 'nxw-drawer' },
-        h('header', { className: 'nxw-drawer-head' },
-          h('h2', { className: 'nxw-drawer-title' }, t('panel')),
-          h('div', { className: 'nxw-drawer-actions' },
-            iconButton('manage', t('drawerOpenList'), h(Glyph, { name: 'grid', size: 17 }), () => nav.openWorkbenches()),
-            iconButton('create', t('drawerCreateHint'), h(Glyph, { name: 'spark', size: 17 }), () => nav.openAuthor()),
-            iconButton('market', t('drawerOpenMarket'), h(Glyph, { name: 'bag', size: 17 }), () => nav.openWorkbenches('market')),
-          ),
-        ),
-        h('div', { className: 'nxw-drawer-list' },
-          added.length === 0
-            ? h('p', { className: 'nxw-drawer-empty' }, t('drawerEmpty'))
-            : added.map(card),
-        ),
-        failure === null ? null : h('p', { className: 'nxw-error nxw-small', role: 'alert' }, failure),
-        notice === null ? null : h('p', { className: 'nxw-muted nxw-small', role: 'status' }, notice),
-      )
-    }
-
 
     /**
      * The main-panel page: the business full page. It works with no
@@ -3380,9 +3929,10 @@ window.__ModuleLoader__.load({
      * long page; tabs are the shape that keeps each answer on its own screen
      * without a second navigation column competing with the Host's.
      */
-    function WorkbenchesPage({ service, nav, t }) {
+    function WorkbenchesPage({ service, nav, t, tab: controlledTab, chrome = true }) {
       useFrameStyles()
-      const [tab, setTab] = useState(rememberedTab)
+      const [localTab, setLocalTab] = useState(rememberedTab)
+      const tab = controlledTab ?? localTab
       const view = useWorktables(service)
       const [, bump] = useState(0)
       const [busy, setBusy] = useState(false)
@@ -3409,7 +3959,7 @@ window.__ModuleLoader__.load({
 
       const choose = useCallback(next => {
         rememberedTab = next
-        setTab(next)
+        setLocalTab(next)
       }, [])
 
       const state = view.state
@@ -3578,6 +4128,59 @@ window.__ModuleLoader__.load({
         { id: 'installed', label: t('sectionInstalled') },
       ]
 
+      const content = h('div', { className: 'nxw-scroll' },
+        h('div', { className: 'nxw-inner' },
+          pageNotices(),
+          tab === 'mine'
+            ? mineTab()
+            : tab === 'market'
+              ? h(MarketView, {
+                t,
+                service,
+                nav,
+                addedIds: added.map(entry => entry.id),
+                onAdd: id => void run(async () => { await service.add(id) }),
+                onOpen: id => openWorkbench(id),
+                onNotice: notify,
+                onAuthor: () => nav.openWorktableTab('author'),
+              })
+              : tab === 'author'
+                ? h(AuthorView, {
+                  t,
+                  service,
+                  nav,
+                  onNotice: notify,
+                  onCreated: async name => {
+                    await service.add(name)
+                    const result = await nav.openWorkbench(name)
+                    if (result === 'cancelled') notify('ok', t('pickCancelled'))
+                    else if (result === 'needs-folder' || result === 'no-folder') notify('error', t('drawerNeedFolder'))
+                  },
+                })
+                : h(InstalledView, { t, service }),
+        ),
+      )
+      const dialog = confirmRemove === null
+        ? null
+        : h(ConfirmDialog, {
+          t,
+          title: t('removeTitle', { title: confirmRemove.panelTitle ?? confirmRemove.title }),
+          body: t('removeBody'),
+          confirmLabel: t('remove'),
+          destructive: true,
+          busy,
+          failure,
+          onCancel: () => { setConfirmRemove(null); setFailure(null) },
+          onConfirm: () => void run(async () => {
+            await service.remove(confirmRemove.id)
+            setConfirmRemove(null)
+          }),
+        })
+      // Inside the full-screen surface the rail already owns the title and the
+      // navigation, so the page contributes only its content.
+      if (!chrome) {
+        return h('div', { className: 'nxw-page nxw-page--bare' }, content, dialog)
+      }
       return h('div', { className: 'nxw-page' },
         // Two rows, because one row made three different controls look alike:
         // the title, the way out, and the tabs all sat on the same line at the
@@ -3598,151 +4201,8 @@ window.__ModuleLoader__.load({
             onClick: () => choose(entry.id),
           }, entry.label)),
         ),
-        h('div', { className: 'nxw-scroll' },
-          h('div', { className: 'nxw-inner' },
-            pageNotices(),
-            tab === 'mine'
-              ? mineTab()
-              : tab === 'market'
-                ? h(MarketView, {
-                  t,
-                  service,
-                  nav,
-                  addedIds: added.map(entry => entry.id),
-                  onAdd: id => void run(async () => { await service.add(id) }),
-                  onOpen: id => openWorkbench(id),
-                  onNotice: notify,
-                  onAuthor: () => nav.openAuthor(),
-                })
-                : h(InstalledView, { t, service }),
-          ),
-        ),
-        confirmRemove === null
-          ? null
-          : h(ConfirmDialog, {
-            t,
-            title: t('removeTitle', { title: confirmRemove.panelTitle ?? confirmRemove.title }),
-            body: t('removeBody'),
-            confirmLabel: t('remove'),
-            destructive: true,
-            busy,
-            failure,
-            onCancel: () => { setConfirmRemove(null); setFailure(null) },
-            onConfirm: () => void run(async () => {
-              await service.remove(confirmRemove.id)
-              setConfirmRemove(null)
-            }),
-          }),
-      )
-    }
-
-    /**
-     * The make-a-workbench page.
-     *
-     * It has its own page rather than a section at the bottom of a long list,
-     * because it is a different activity: everything else on these pages is
-     * choosing among workbenches that exist, and this one starts a new project.
-     */
-    function AuthorPage({ service, nav, t }) {
-      useFrameStyles()
-      const [notices, setNotices] = useState([])
-      const notify = useCallback((tone, text) => {
-        setNotices(current => [{ id: `${String(Date.now())}-${Math.random()}`, tone, text }, ...current].slice(0, 3))
-      }, [])
-
-      /**
-       * Generating a workbench makes it yours: it is added and opened, which is
-       * also where its folder is chosen. Anything less leaves the user hunting
-       * for what they just created.
-       */
-      const openFresh = useCallback(async name => {
-        await service.add(name)
-        const result = await nav.openWorkbench(name)
-        if (result === 'cancelled') notify('ok', t('pickCancelled'))
-        else if (result === 'needs-folder') notify('error', t('drawerNeedFolder'))
-      }, [nav, notify, service, t])
-
-      return h('div', { className: 'nxw-page' },
-        // The page owns the title, so the form below does not repeat it.
-        h('header', { className: 'nxw-page-head' },
-          h('h1', { className: 'nxw-title' }, t('drawerCreate')),
-          h('button', {
-            type: 'button', className: 'nxw-btn nxw-btn-ghost', onClick: () => nav.openWorkbenches(),
-          }, t('manageClose')),
-        ),
-        h('div', { className: 'nxw-scroll' },
-          h('div', { className: 'nxw-inner' },
-            notices.map(note => h('p', {
-              key: note.id,
-              className: note.tone === 'error' ? 'nxw-error' : 'nxw-note',
-              role: note.tone === 'error' ? 'alert' : 'status',
-            }, note.text)),
-            h(AuthorView, { t, service, nav, onNotice: notify, onCreated: openFresh }),
-          ),
-        ),
-      )
-    }
-
-
-    /**
-     * The docked seat: the same business panel in the right Sidebar beside the
-     * native conversation — the Web counterpart of Desktop's standard split.
-     * The conversation column stays the Host's own.
-     */
-    function WorkbenchTab({ service, nav, t, sessionId }) {
-      useFrameStyles()
-      const view = useWorktables(service)
-      useEffect(() => { void service.load().catch(() => {}) }, [service])
-      const state = view.state
-      const added = view.added
-
-      // A conversation that already belongs to a workbench shows that one; an
-      // unrelated conversation shows whichever the user last worked in.
-      const owned = sessionId === undefined ? undefined : state?.sessionBindings?.[sessionId]
-      const preferred = owned ?? state?.active ?? null
-      const active = added.find(entry => entry.id === preferred) ?? added[0]
-
-      if (state === null) {
-        return h('div', { className: 'nxw-tabpane' },
-          h('div', { className: 'nxw-center' }, h('p', { className: 'nxw-muted' }, t('loading'))),
-        )
-      }
-      if (active === undefined) {
-        return h('div', { className: 'nxw-tabpane' },
-          h('div', { className: 'nxw-center' },
-            h('div', { className: 'nxw-center-card' },
-              h('p', { className: 'nxw-muted' }, t('emptyBody')),
-              h('button', { type: 'button', className: 'nxw-btn', onClick: () => nav.openWorktable() }, t('openPage')),
-            ),
-          ),
-        )
-      }
-      return h('div', { className: 'nxw-tabpane' },
-        h('div', { className: 'nxw-tabpane-head' },
-          h('label', { className: 'nxw-field' },
-            h('span', { className: 'nxw-label' }, t('switcher')),
-            h('select', {
-              className: 'nxw-select',
-              value: active.id,
-              onChange: event => { void service.activate(event.target.value) },
-            }, added.map(entry => h('option', { key: entry.id, value: entry.id }, entry.panelTitle))),
-          ),
-          // One navigation control, and it is the split — not another way to
-          // open something.
-          h('button', {
-            type: 'button', className: 'nxw-btn nxw-btn-ghost',
-            onClick: () => void nav.openWorkbench(active.id),
-          }, t('setupOpen')),
-        ),
-        h('div', { className: 'nxw-tabpane-scroll' },
-          h('div', { className: 'nxw-inner', style: { padding: '14px 14px 28px' } },
-            h(DiagnosticBanner, {
-              t, diagnostics: service.diagnostics, service,
-              onRefresh: () => { void service.loadBundles() }, refreshing: false,
-            }),
-            h(WorkbenchBody, { entry: active, service, sessionId, t, nav, fill: true }),
-          ),
-        ),
+        content,
+        dialog,
       )
     }
 
@@ -3784,11 +4244,22 @@ window.__ModuleLoader__.load({
       // conversation filed under the wrong directory). They are exported for
       // the test suite; the Host reads only `inject` and `apply`.
       __test: {
-        split, sessionsInFolder, readUiPrefs, samePath,
+        split, surface, sessionsInFolder, readUiPrefs, samePath,
         // The page's tab lives in module scope, as it does in the browser; this
         // is how a harness puts the page on a tab without a click.
-        setTab: value => { rememberedTab = value },
+        setTab: value => { rememberedTab = value; surface.tab = value },
         getTab: () => rememberedTab,
+        // The surface is module state: a harness can open a mode directly.
+        setSurface: patch => { surface.set(patch) },
+        resetSurface: () => {
+          split.close()
+          surface.set({
+            mode: 'closed', tab: rememberedTab, workbenchId: null,
+            workbenchOpen: true, conversationCollapsed: false, side: 'left',
+            defaultWorkbenchOpen: true, defaultConversationCollapsed: false,
+            settingsOpen: false, notice: null,
+          })
+        },
       },
       // `locale` is a service too: Cordis throws when a plugin reads a service
       // it did not declare, so both are listed even though one is a store of
@@ -3835,6 +4306,34 @@ window.__ModuleLoader__.load({
             }
           }, 'nx-worktable: session status')
         })
+        // Workspace navigation is a service, not a global. Capturing it here
+        // (rather than reading ctx.get on every click) is what makes
+        // "open this conversation" actually switch the main column.
+        let workspaceUi = null
+        ctx.inject(['uiWorkspace'], scoped => {
+          workspaceUi = scoped.uiWorkspace
+          scoped.effect(() => () => {
+            if (workspaceUi === scoped.uiWorkspace) workspaceUi = null
+          }, 'nx-worktable: workspace navigation')
+        })
+        let workspaceRegistry = null
+        ctx.inject(['workspaces'], scoped => {
+          workspaceRegistry = scoped.workspaces
+          runtime.workspaces = scoped.workspaces
+          scoped.effect(() => {
+            const list = scoped.workspaces?.list
+            const dispose = list !== undefined && typeof list.subscribe === 'function'
+              ? list.subscribe(() => { runtime.refresh() })
+              : () => {}
+            runtime.refresh()
+            return () => {
+              dispose()
+              if (runtime.workspaces === scoped.workspaces) runtime.workspaces = null
+              if (workspaceRegistry === scoped.workspaces) workspaceRegistry = null
+            }
+          }, 'nx-worktable: workspace registry')
+        })
+
         // Timings only, read on demand: subscribing to it would make the frame
         // follow every turn, and a status board does not need that.
         ctx.inject(['uiConversation'], scoped => {
@@ -3854,67 +4353,121 @@ window.__ModuleLoader__.load({
          */
         const nav = {
           openSession(sessionId) {
-            const ui = ctx.get('uiWorkspace')
-            if (ui === undefined || typeof ui.openSession !== 'function') return false
+            const ui = workspaceUi ?? ctx.get('uiWorkspace')
+            if (ui === undefined || ui === null || typeof ui.openSession !== 'function') return false
             ui.openSession(sessionId)
             return true
           },
+          /** Select the worktable from a menu or a panel row: the home surface. */
           openWorktable() {
-            const layout = ctx.get('layout')
-            if (layout === undefined || typeof layout.selectPanel !== 'function') return false
-            layout.selectPanel(PANEL_ID)
-            return true
+            return nav.openWorktableTab(rememberedTab)
           },
           /**
-           * The docked fallback: a real right-Sidebar tab.
-           *
-           * A tab type needs an address it claims (`patterns` + `canOpen`); the
-           * earlier version registered only a title, so `openTab` had nowhere to
-           * land and the seat never appeared. The address names the workbench so
-           * the tab can say which one it is.
+           * The main-panel entry was just selected. It does not select a panel
+           * again (that would loop): it only raises the full-screen surface,
+           * which covers the whole frame including the Host's own sidebar.
            */
-          openDock(workbenchId) {
-            const side = ctx.get('sidebarRight')
-            if (side === undefined) return false
-            const address = `nxw-workbench://${encodeURIComponent(workbenchId ?? '')}`
-            try {
-              if (typeof side.openResource === 'function') {
-                side.openResource(address)
-                return true
-              }
-              if (typeof side.openTab === 'function') {
-                side.openTab(TAB_KIND)
-                return true
-              }
-              return false
-            } catch {
-              return false
-            }
+          openWorktableSurface() {
+            if (surface.mode === 'workbench') split.close()
+            surface.set({
+              mode: 'home',
+              tab: rememberedTab,
+              workbenchId: null,
+              settingsOpen: false,
+              notice: null,
+            })
           },
           /**
-           * Open the workbenches page, at a tab when one is named.
-           * @param {'mine' | 'market' | 'installed'} [tab] - which tab to show.
+           * Open one worktable function page on the full-screen surface.
+           * @param {'mine' | 'market' | 'installed' | 'author'} [tab] - which page.
            */
-          openWorkbenches(tab) {
-            const layout = ctx.get('layout')
-            if (layout === undefined || typeof layout.selectPanel !== 'function') return false
+          openWorktableTab(tab) {
             if (typeof tab === 'string') rememberedTab = tab
-            layout.selectPanel(PANEL_ID)
+            surface.set({
+              mode: 'home',
+              tab: rememberedTab,
+              workbenchId: null,
+              settingsOpen: false,
+              notice: null,
+            })
+            split.close()
+            const layout = ctx.get('layout')
+            if (layout !== undefined && typeof layout.selectPanel === 'function') {
+              try { layout.selectPanel(PANEL_ID) } catch {}
+            }
             return true
           },
-          /** Open the make-a-workbench page: a different activity, its own page. */
+          /** Backwards-compatible name used by the page and the market. */
+          openWorkbenches(tab) {
+            return nav.openWorktableTab(tab ?? rememberedTab)
+          },
+          /** Open the make-a-workbench page. */
           openAuthor() {
+            return nav.openWorktableTab('author')
+          },
+          /** Whether the Worktable panel is the selected main panel. */
+          worktablePanelActive() {
             const layout = ctx.get('layout')
-            if (layout === undefined || typeof layout.selectPanel !== 'function') return false
-            layout.selectPanel(AUTHOR_PANEL_ID)
+            const info = layout?.panelInfo
+            if (info === undefined || typeof info.getSnapshot !== 'function') return false
+            return info.getSnapshot()?.activePanelId === PANEL_ID
+          },
+          /** Leave the worktable surface and show DSH again, as it was. */
+          backToDsh() {
+            surface.set({ mode: 'closed', workbenchId: null, settingsOpen: false, notice: null })
+            split.close()
+            const layout = ctx.get('layout')
+            if (layout !== undefined && typeof layout.selectPanel === 'function') {
+              try { layout.selectPanel(null) } catch {}
+            }
             return true
           },
-          /** Leave the management page and go back to the conversation. */
+          /** Backwards-compatible name used by the page's own header. */
           closeManagement() {
+            return nav.backToDsh()
+          },
+          toggleLayoutSettings() {
+            surface.set({ settingsOpen: !surface.settingsOpen })
+          },
+          setLayoutSide(side) {
+            const next = side === 'right' ? 'right' : 'left'
+            writeUiPrefs({ side: next })
+            surface.set({ side: next })
+          },
+          setLayoutDefault(key, value) {
+            if (key !== 'workbenchOpen' && key !== 'conversationCollapsed') return
+            writeUiPrefs({ [key]: value === true })
+            surface.set(key === 'workbenchOpen'
+              ? { defaultWorkbenchOpen: value === true }
+              : { defaultConversationCollapsed: value === true })
+          },
+          toggleConversation() {
+            surface.set({ conversationCollapsed: !surface.conversationCollapsed })
+          },
+          toggleWorkbenchPane() {
+            const open = surface.workbenchOpen !== true
+            surface.set({ workbenchOpen: open, conversationCollapsed: open ? surface.conversationCollapsed : false })
+          },
+          /**
+           * Raise the workbench mode for one selected workbench. Selection and
+           * the conversation are separate: the Host must own which conversation
+           * is in front before there is a frame to stand beside.
+           */
+          openWorkbenchSurface(workbenchId) {
+            const prefs = readUiPrefs()
+            surface.set({
+              mode: 'workbench',
+              workbenchId,
+              side: prefs.side,
+              workbenchOpen: prefs.workbenchOpen,
+              conversationCollapsed: prefs.workbenchOpen ? prefs.conversationCollapsed : false,
+              settingsOpen: false,
+              notice: null,
+            })
             const layout = ctx.get('layout')
-            if (layout === undefined || typeof layout.selectPanel !== 'function') return false
-            layout.selectPanel(null)
-            return true
+            if (layout !== undefined && typeof layout.selectPanel === 'function') {
+              try { layout.selectPanel(null) } catch {}
+            }
           },
           /**
            * The Host's own directory picker.
@@ -3925,20 +4478,21 @@ window.__ModuleLoader__.load({
            * returning null would look like the user cancelled.
            */
           async pickDirectory() {
-            const ui = ctx.get('uiWorkspace')
-            if (ui === undefined || typeof ui.pickDirectory !== 'function') return null
+            const ui = workspaceUi ?? ctx.get('uiWorkspace')
+            if (ui === undefined || ui === null || typeof ui.pickDirectory !== 'function') return null
             return await ui.pickDirectory()
           },
           workspaces() {
-            const ui = ctx.get('uiWorkspace')
-            const registry = ctx.get('workspaces')
+            const ui = workspaceUi ?? ctx.get('uiWorkspace')
+            const registry = workspaceRegistry ?? ctx.get('workspaces')
             if (ui === undefined || registry === undefined) return undefined
             if (typeof ui.connectWorkspace !== 'function' || typeof registry.create !== 'function') return undefined
             return { ui, registry }
           },
           /**
            * Open one workbench the way the product promises: its panel on the
-           * left, the conversation that lives in its folder on the right.
+           * beside the conversation that lives in its folder (right of it by
+           * default, left when the user configured that).
            *
            * The order matters. The folder is decided first, because it is what
            * selects the conversation; the conversation is opened next, because
@@ -3985,8 +4539,8 @@ window.__ModuleLoader__.load({
            *
            * A bounded retry rather than a promise the caller awaits: the user
            * sees the conversation immediately, and the panel arrives a frame
-           * later. When no frame ever appears — a composition without the
-           * conversation panel — the docked seat takes over instead.
+           * later. When no conversation frame ever appears, the engine still
+           * anchors against the app frame, so the surface does not dead-end.
            */
           attachSplit(workbenchId, timeoutMs = 1500) {
             if (split.open(workbenchId)) return
@@ -3997,12 +4551,7 @@ window.__ModuleLoader__.load({
             const attempt = () => {
               if (split.epoch !== epoch) return
               if (split.open(workbenchId)) return
-              if (Date.now() - started >= timeoutMs) {
-                // No conversation frame to make room beside: fall back to the
-                // right Sidebar, which is a published surface, not surgery.
-                nav.openDock(workbenchId)
-                return
-              }
+              if (Date.now() - started >= timeoutMs) return
               setTimeout(attempt, 60)
             }
             setTimeout(attempt, 60)
@@ -4034,13 +4583,11 @@ window.__ModuleLoader__.load({
             try {
               await service.activate(workbenchId)
             } catch {}
-            nav.openSession(target)
             // The conversation must be the main column's panel before there is a
-            // frame to stand beside, so the management surface steps aside.
-            const layout = ctx.get('layout')
-            if (layout !== undefined && typeof layout.selectPanel === 'function') {
-              try { layout.selectPanel(null) } catch {}
-            }
+            // frame to stand beside, so the workbench surface steps in and the
+            // management page steps aside.
+            nav.openWorkbenchSurface(workbenchId)
+            nav.openSession(target)
             nav.attachSplit(workbenchId)
             try {
               await service.setRecentSession(workbenchId, target)
@@ -4089,43 +4636,69 @@ window.__ModuleLoader__.load({
         }
 
         /*
-         * No entry in the sidebar's panel list.
+         * Keep the surface and the Host's main-panel selection in agreement.
          *
-         * These pages are reached from the worktable drawer at the bottom of the
-         * sidebar, beside the workbenches they are about. A second entry in the
-         * panel list ("Worktable") was a third navigation for the same two
-         * destinations, and it sat among Plugins and Build center where nothing
-         * about workbenches belongs.
+         * The sidebar owns selection and reports it through `layout.panelInfo`;
+         * the surface owns the overlay. Without this link, leaving the worktable
+         * through any other panel would leave the overlay covering the app.
+         */
+        ctx.inject(['layout'], scoped => scoped.effect(() => {
+          const info = scoped.layout?.panelInfo
+          if (info === undefined || typeof info.getSnapshot !== 'function' || typeof info.subscribe !== 'function') return
+          const read = () => info.getSnapshot()?.activePanelId ?? null
+          const dispose = info.subscribe(() => {
+            if (surface.mode === 'closed') return
+            const id = read()
+            if (surface.mode === 'home') {
+              if (id === PANEL_ID) return
+              surface.set({ mode: 'closed', workbenchId: null, settingsOpen: false })
+              return
+            }
+            // Workbench mode keeps its surface while the conversation is simply
+            // another session (null selection); only another panel leaves it.
+            if (id === null) return
+            if (id === PANEL_ID) {
+              surface.set({ mode: 'home', tab: rememberedTab, workbenchId: null, settingsOpen: false })
+              split.close()
+              return
+            }
+            surface.set({ mode: 'closed', workbenchId: null, settingsOpen: false })
+            split.close()
+          })
+          return () => dispose?.()
+        }, 'nx-worktable: surface follows the main panel'))
+
+        /*
+         * One entry in the Host's top-left panel list is the whole front door.
+         *
+         * Selecting it mounts the main-panel entry, which only records the mode:
+         * the surface itself renders in the frame-wide overlay so it can cover
+         * the Host's own sidebar too. There is deliberately no second list in
+         * the sidebar foot and no right-Sidebar tab: both were the same product
+         * in different places.
          */
         ctx.slots.inject('main', () => ctx.slots.register({
           name: 'main',
           key: PANEL_ID,
           inject: () => ({ service, nav, t: tt }),
-        }, WorkbenchesPage))
+        }, WorktableEntry))
 
-        ctx.slots.inject('main', () => ctx.slots.register({
-          name: 'main',
-          key: AUTHOR_PANEL_ID,
-          inject: () => ({ service, nav, t: tt }),
-        }, AuthorPage))
-
-        // The front door: every added workbench as a card in the sidebar.
-        ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
-          name: 'sidebar.footer.action',
+        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+          name: 'sidebar.panellist',
           id: PANEL_ID,
-          order: 10,
-          inject: () => ({ service, nav, t: tt }),
-        }, ProjectDrawer))
+          order: 8,
+          locale: NS,
+          label: () => tt('panel'),
+        }, WorktableIcon))
 
-        // The split workspace: the workbench pane, standing beside the Host's
-        // own conversation. It renders in the frame-wide overlay because the
-        // Host gives a plugin one surface, not two columns.
+        // The full-screen surface: the rail and the management pages, or the
+        // workbench beside the Host's own conversation.
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({
           name: 'shell.overlay',
-          id: 'nx-worktable-split',
+          id: 'nx-worktable-surface',
           order: 100,
           inject: () => ({ service, nav, t: tt }),
-        }, SplitOverlay))
+        }, WorktableSurface))
 
         ctx.slots.inject('sidebar.session.row.trailing', () => ctx.slots.register({
           name: 'sidebar.session.row.trailing',
@@ -4133,31 +4706,6 @@ window.__ModuleLoader__.load({
           order: 5,
           inject: () => ({ service, t: tt }),
         }, SessionWorkbenchMark))
-
-        // The docked surface is optional: it needs the right Sidebar's tab
-        // registry. `ctx.inject` keeps this scope inactive in a composition
-        // without that package, while the full page above keeps working.
-        ctx.inject(['sidebarRightTabs'], scoped => scoped.effect(() => {
-          // A tab type needs an address it claims: without `patterns` there is
-          // no address for a tab to open at, which is why this seat used to
-          // register successfully and never appear.
-          const disposeType = scoped.sidebarRightTabs.register({
-            id: TAB_ID,
-            kind: TAB_KIND,
-            patterns: ['nxw-workbench://**'],
-            canOpen: address => typeof address === 'string' && address.startsWith('nxw-workbench://'),
-            title: () => tt('panel'),
-          })
-          const disposeSeat = scoped.slots.inject('sidebar.right.pane.tab', () => scoped.slots.register({
-            name: 'sidebar.right.pane.tab',
-            key: TAB_ID,
-            inject: sessionId => ({ service, nav, t: tt, sessionId }),
-          }, WorkbenchTab))
-          return () => {
-            disposeSeat?.()
-            disposeType?.()
-          }
-        }, 'nx-worktable: docked surface'))
       },
     }
   },

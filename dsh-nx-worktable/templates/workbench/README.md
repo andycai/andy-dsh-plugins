@@ -12,9 +12,11 @@ the panel handles the three states a real one has — loading, empty, and failed
 dsh plugin --profile web add "link:<this directory>"
 ```
 
-Then open the Worktable drawer in the sidebar and click **__WORKBENCH_TITLE__**.
+Then open **Worktable** in the sidebar's panel list and choose
+**__WORKBENCH_TITLE__** from the list pinned to the bottom-left of the rail.
 Give it a working directory the first time: that directory is where its
-conversations start, and the conversation appears to the right of the panel.
+conversations start, and the conversation appears beside the panel (left of it
+by default).
 
 ## The development loop
 

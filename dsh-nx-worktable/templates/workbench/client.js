@@ -2,9 +2,8 @@
  * Browser half of __WORKBENCH_TITLE__.
  *
  * It registers one business app with the Worktable frame and renders it. The
- * frame decides where it runs — the split workspace, the docked seat, or the
- * full page — and passes the same props either way, so this file never has to
- * know.
+ * frame hosts it in the split beside its conversation and passes the same props
+ * every time, so this file never has to know where it runs.
  *
  * The panel fetches the route the package's own Host half registers. That is the
  * whole point of the template: a generated workbench *works* on its first run,
